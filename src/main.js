@@ -25,14 +25,16 @@ bindPointer(canvas, world, toWorld, glass, {
   set: (id, closed) => skyHands.set(id, { ...skyHands.get(id), mouse: true, closed }), leave: id => { skyHands.delete(id); decor.leave(id); }, thing: thingAt,
   twice: (x, y) => { const b = decor.giantAt(x, y); if (b) { decor.change(b); return; } if (!(decor.treeAt(x, y) && decor.lights())) decor.burst(x, y); }, turn: (x, y) => { stage.cam.turn(x, y); seen.zoom = true; }, zoom: k => { stage.cam.scale(k); seen.zoom = true; },
 });
-addEventListener('keydown', e => { if (e.repeat || guide.open || $('shot').open || e.ctrlKey || e.metaKey || e.altKey) return; if (e.key === 'l' || e.key === 'L') decor.lights(); if (e.key === 'n' || e.key === 'N') { const p = toWorld(mouse.x, mouse.y); decor.conjure(p.x + world.margin, p.y); } if (e.key === '0') stage.cam.reset(); if (e.key === 'h' || e.key === 'H') openGuide(); });
+addEventListener('keydown', e => { if (e.repeat || guide.open || $('shot').open || e.ctrlKey || e.metaKey || e.altKey) return; if (e.key === 'l' || e.key === 'L') decor.lights(); if (e.key === 'n' || e.key === 'N') { const p = toWorld(mouse.x, mouse.y); decor.conjure(p.x + world.margin, p.y); } if (e.key === 's' || e.key === 'S') decor.santa(); if (e.key === '0') stage.cam.reset(); if (e.key === 'h' || e.key === 'H') openGuide(); });
+const onTitle = e => { const r = $('title').getBoundingClientRect(); return !document.body.classList.contains('party') && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; };      // the snow falls in front of the words, so the click lands on the snow
+canvas.addEventListener('click', e => { if (onTitle(e)) decor.santa(); }); canvas.addEventListener('pointermove', e => { canvas.style.cursor = e.pointerType === 'mouse' && onTitle(e) ? 'pointer' : ''; });
 /** Every frame: tell the scene where each hand is, in screen units. */
 function feedSky() {
   for (const [id, h] of skyHands) {
     const p = world.pointers.get(id); if (!p) { skyHands.delete(id); decor.leave(id); continue; } let x = p.x + world.margin, y = p.y;
     if (h.mouse) { decor.hand(id, { x, y, closed: h.closed, mouse: true, fist: false, point: true, air: h.closed || freeAir(x, y) }); continue; }
     const ring = rings.get(id); if (h.closed && !h.fist || h.hold) { x += h.dx || 0; y += h.dy || 0; } else if (h.point && ring) { x = ring.x; y = ring.y; } else if (h.two) { x += h.tx; y += h.ty; }
-    decor.hand(id, { x, y, closed: h.grip === 'air', fist: h.fist, point: h.point, two: h.two, air: h.grip === 'air' || freeAir(x, y) && !glass.near(x, y) }); h.hold = false;
+    decor.hand(id, { x, y, closed: h.grip === 'air', fist: h.fist, point: h.point, two: h.two, palm: h.palm, air: h.grip === 'air' || freeAir(x, y) && !glass.near(x, y) }); h.hold = false;
   }
 }
 
@@ -52,13 +54,13 @@ const showHands = list => {
     // a hand that closes in the free air belongs to the trees until it opens; a fist lowered into the snow turns back to rolling
     const at = spot(h), s = skyHands.get(h.id) || {}, sx = at.x + world.margin, tipAt = spot(h.rawTip); if (h.closed && !s.closed) { s.grip = world.pointers.get(h.id)?.held || !(freeAir(sx, at.y) || thingAt(tipAt.x + world.margin, tipAt.y)) ? 'snow' : 'air'; s.dx = tipAt.x - at.x; s.dy = tipAt.y - at.y; }
     if (!h.closed) { s.hold = s.grip === 'air' && s.closed && !s.fist; s.grip = null; } else if (s.grip === 'air' && h.fist && at.y > world.surface(at.x) - 12) { s.grip = 'snow'; decor.cancel(h.id); }
-    s.closed = h.closed; s.fist = h.fist; s.point = h.point && !h.closed; s.two = h.two; s.tx = tipAt.x - at.x; s.ty = tipAt.y - at.y; skyHands.set(h.id, s); const up = s.grip === 'air';
+    s.closed = h.closed; s.fist = h.fist; s.point = h.point && !h.closed; s.two = h.two; s.palm = h.palm; s.tx = tipAt.x - at.x; s.ty = tipAt.y - at.y; skyHands.set(h.id, s); const up = s.grip === 'air';
     world.setPointer(h.id, { ...spot({ x: h.rawX, y: h.rawY }), idle: pen || up, hidden: pen || up && !h.fist, closed: h.closed && !up, at: h.at, late, follow: C.hand.follow });
   }
   hands = list;
 };
 const camera = new HandCamera(video, showHands, () => { faceReady = true; }), say = t => { const h = $('hint'); h.textContent = t; h.classList.remove('quiet'); clearTimeout(say.t); say.t = setTimeout(() => h.classList.add('quiet'), 16000); };
-const HINT = { mouse: 'Press on the snow and drag to roll a ball. Stack two for a snowman. Move across to sweep.', hands: 'Close your hand on the snow to roll and carry snow. Open it to sweep. Stack two for a snowman.', breath: 'Open your mouth wide and breathe on the glass.', space: 'Hold Space to breathe on the glass.', dark: 'Your camera is running slowly. More light in the room makes your hands smoother.', write: 'Write with one finger. Swipe sideways to wipe it clean.', tree: 'Point one finger and draw circles in the air to grow a tree.', treeMouse: 'Draw circles in the air with the mouse to grow a tree.', wrap: 'Circle the tree again to wrap it in gold.', hang: 'Pinch in the air to pick an ornament. Let go on the tree to hang it.', hangMouse: 'Press and hold in the air to pick an ornament. Let go on the tree.', top: 'Pinch near the top for the star, near the foot for a gift.', fist: 'Make a fist by the tree, then open it to throw a handful on.', clap: 'Clap your hands to switch on the lights.', clapMouse: 'Double-click the tree to switch on the lights.', zoom: 'Pinch with both hands, then pull apart to come closer or move them to look around.', zoomMouse: 'Scroll to come closer. Drag with the right button to look around.', draw: 'Hold and drag to write. Swipe sideways to wipe it clean.' };
+const HINT = { mouse: 'Press on the snow and drag to roll a ball. Stack two for a snowman. Move across to sweep.', hands: 'Close your hand on the snow to roll and carry snow. Open it to sweep. Stack two for a snowman.', breath: 'Open your mouth wide and breathe on the glass.', space: 'Hold Space to breathe on the glass.', dark: 'Your camera is running slowly. More light in the room makes your hands smoother.', write: 'Write with one finger. Swipe sideways to wipe it clean.', tree: 'Point one finger and draw circles in the air to grow a tree.', treeMouse: 'Draw circles in the air with the mouse to grow a tree.', wrap: 'Circle the tree again to wrap it in gold.', hang: 'Pinch in the air to pick an ornament. Let go on the tree to hang it.', hangMouse: 'Press and hold in the air to pick an ornament. Let go on the tree.', top: 'Pinch near the top for the star, near the foot for a gift.', fist: 'Make a fist by the tree, then open it to throw a handful on.', clap: 'Clap your hands to switch on the lights.', santa: 'Raise both open hands high and hold still to call Santa.', santaMouse: 'Click "Merry Christmas" to call Santa.', clapMouse: 'Double-click the tree to switch on the lights.', zoom: 'Pinch with both hands, then pull apart to come closer or move them to look around.', zoomMouse: 'Scroll to come closer. Drag with the right button to look around.', draw: 'Hold and drag to write. Swipe sideways to wipe it clean.' };
 
 Object.assign(HINT, { shape: 'Hold up two fingers in the air for something new. Do it over a shape to change it.', shapeMouse: 'Draw circles in the empty air for something new. Double-click a shape to change it.' });
 
@@ -145,7 +147,7 @@ function sceneEvents() {
 new Promise(go => { const f = $('fonts'); if (!f || f.media === 'all') go(); else { f.addEventListener('load', () => setTimeout(go)); f.addEventListener('error', go); setTimeout(go, 6000); } }).then(() => document.fonts?.load('190px Newsreader')).catch(() => {}).then(() => (window.requestIdleCallback || setTimeout)(() => stage.prepare()));
 const seen = {}; let lesson = 0, lessonAt = 26;
 function teach(t) {
-  if (t < lessonAt || stage.show) return; const live = !!camera.stream, L = [['tree', seen.tree || decor.trees.length], ['shape', seen.shape > 1], ['hang', seen.hang > 0], ['wrap', seen.wrap], ['top', decor.trees.some(q => q.star)], ['fist', !live || seen.hang > 9], ['clap', seen.lights], ['zoom', seen.zoom || decor.zooming()]];
+  if (t < lessonAt || stage.show) return; const live = !!camera.stream, L = [['tree', seen.tree || decor.trees.length], ['shape', seen.shape > 1], ['hang', seen.hang > 0], ['wrap', seen.wrap], ['top', decor.trees.some(q => q.star)], ['fist', !live || seen.hang > 9], ['clap', seen.lights], ['santa', decor.came !== undefined], ['zoom', seen.zoom || decor.zooming()]];
   while (lesson < L.length && L[lesson][1]) lesson++; if (lesson >= L.length) return; if (lesson > 0 && !seen.tree) { lesson = 0; } const k = L[lesson][0]; say(HINT[!live && HINT[k + 'Mouse'] || k]); lessonAt = t + 22; teach.n = (teach.n || 0) + 1; if (teach.n > 2 && lesson > 0) { lesson++; teach.n = 0; }
 }
 

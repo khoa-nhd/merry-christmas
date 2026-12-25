@@ -2,7 +2,7 @@ import { GIANTS } from './giants.js';
 import { TREE, reach, onTree, THINGS, HANG, GIFTS, STAR } from './shapes.js';
 /** The rules of play in the air: grow trees, hang things, lights, sprays, zoom. Positions are screen pixels at 720 tall; no drawing here.
  *  Tell it about every hand each frame with hand(id, {x, y, closed, fist, point, air}); `air` is false while the hand is busy with snow or mist. */
-export const D = { trees: 1, size: .88, hold: .45, throwAt: 720, turns: 2, wrapTurns: 2.2, front: 36, onTree: 60, clapNear: 190, clapSpeed: 520, spray: 13, finale: 5 };
+export const D = { trees: 1, size: .88, hold: .45, throwAt: 720, turns: 2, wrapTurns: 2.2, front: 36, onTree: 60, clapNear: 190, clapSpeed: 520, spray: 13, finale: 5, show: 17, again: 60, raise: .8, high: 330 };
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = t => t * t * (3 - 2 * t), wrap = a => a - TAU * Math.round(a / TAU);
 const rot = (p, a) => { const c = Math.cos(a), s = Math.sin(a); return { x: c * p.x - s * p.z, y: p.y, z: s * p.x + c * p.z }; };
 
@@ -33,7 +33,7 @@ export class Decor {
   // ---------- hands ----------
   hand(id, h) {
     let m = this.hands.get(id); if (!m) this.hands.set(id, m = { circle: new Circler(), closed: false, x: h.x, y: h.y, held: null, spin: 0, charge: 0 });
-    Object.assign(m, { px: m.x, py: m.y, x: h.x, y: h.y, point: h.point, two: h.two, mouse: h.mouse, fist: h.fist, air: h.air, was: m.closed, closed: h.closed, fresh: true });
+    Object.assign(m, { px: m.x, py: m.y, x: h.x, y: h.y, point: h.point, two: h.two, palm: h.palm, mouse: h.mouse, fist: h.fist, air: h.air, was: m.closed, closed: h.closed, fresh: true });
     if (h.closed && m.was && h.fist && m.mode === 'hold' && m.made && m.age < .35) { m.mode = 'fist'; m.charge = 0; m.held = null; }   // the fingers were only on their way to a fist
     if (h.closed && !m.was) this.close(m, h); if (!h.closed && m.was) this.open(m);
   }
@@ -120,6 +120,8 @@ export class Decor {
   lights(on = !this.on) { if (!this.trees.some(t => t.grow > .95)) return false; this.on = on; this.say(on ? 'lights' : 'dark', this.W / 2); return true; }
   clapCheck(a, b, extra = 0) { if (a.closed || b.closed || a.point || b.point || this.time - this.clapped < 1) return; const d = Math.hypot(a.x - b.x, a.y - b.y), k = a.shut === b ? a.closing : b.shut === a ? b.closing : 0; if (d < D.clapNear + extra && k > D.clapSpeed) { this.clapped = this.time; this.lights(); } }
   zooming() { return !!this.pair; }
+  /** Santa comes when called, tree or no tree, unless he is on his way already. */
+  santa() { if (this.time - (this.came ?? -99) < D.show) return false; this.came = this.time; for (const t of this.trees) if (t.done !== undefined) t.done = this.time; this.say('finale', this.W / 2); return true; }
 
   step(dt, surface) {
     this.time += dt; const list = [...this.hands.values()];
@@ -132,13 +134,15 @@ export class Decor {
       for (let i = 0; i < 4; i++) { soft[i] += (now[i] - soft[i]) * (1 - Math.exp(-dt * 16)); } const move = i => { const e = soft[i] - used[i], g = Math.max(0, Math.abs(e) - play[i]) * Math.sign(e); used[i] += g; return [used[i], g]; };
       const was = used[0], [size] = move(0); this.cam.scale(clamp(size / was, .8, 1.25)); this.cam.turn(move(1)[1] * .006 + clamp(move(3)[1], -.2, .2) * .8, move(2)[1] * .0022);
     } else this.pair = null;
+    const up = list.filter(m => m.palm && !m.closed && m.y < D.high && Math.hypot(m.vx || 0, m.vy || 0) < 260); this.raised = up.length === 2 ? (this.raised || 0) + dt : Math.max(0, (this.raised || 0) - dt * 2); if (this.raised > D.raise && this.santa()) this.raised = 0;      // both hands held high call Santa
     if (list.length >= 2) { const [a, b] = list, d = Math.hypot(a.x - b.x, a.y - b.y); if (a.shut === b) a.closing = Math.max(a.closing * Math.exp(-dt * 5), (a.gap - d) / dt * .5 + a.closing * .5 * Math.exp(-dt * 5)); else { a.shut = b; a.closing = 0; } a.gap = d; this.clapCheck(a, b); }
 
     for (const t of this.trees) {
       this.ripen(t, dt, x => this.say('grown', x));
       const k = 1 - Math.exp(-dt * 5); t.grow += (t.to - t.grow) * k; if (t.to === 1 && t.grow > .995) t.grow = 1; t.wrap += (t.toWrap - t.wrap) * k; t.light += ((this.on ? 1 : 0) - t.light) * (1 - Math.exp(-dt * 3)); t.spin += (.09 * t.grow + t.extra) * dt; t.extra *= Math.exp(-dt * 1.1);
       for (const i of t.items) { const before = i.age; i.age += dt; if (before < .42 && i.age >= .42) this.say('hang', this.cam.project(t.x, 0, t.z).x, { thing: i.thing }); }
-      if (!t.done && this.on && t.light > .8 && t.star?.age > .6 && t.toWrap === 1 && t.items.length > D.finale) { t.done = true; this.say('finale', this.cam.project(t.x, 0, t.z).x); }
+      if (!this.on) t.dark = true;                                                // lit again, or every minute while it shines, Santa comes back
+      const since = this.time - (t.done ?? -1e9); if (since > (t.dark ? D.show : D.again) && this.time - (this.came ?? -99) > D.show && this.on && t.light > .8 && t.star?.age > .6 && t.toWrap === 1 && t.items.length > D.finale) { t.done = this.came = this.time; t.dark = false; this.say('finale', this.cam.project(t.x, 0, t.z).x); }
     }
     this.stepGiants(dt); this.trees = this.trees.filter(t => !(t.dying && t.grow < .02));
     for (const i of this.front) this.tumble(i, dt, surface); this.front = this.front.filter(i => !(i.buried > 5) && i.y < 900);
