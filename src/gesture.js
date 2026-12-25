@@ -22,9 +22,10 @@ export class HandTracks {
       const d3 = w && ((a, b) => Math.hypot(w[a].x - w[b].x, w[a].y - w[b].y, w[a].z - w[b].z)), out = (t, j) => { const flat = d(lm[t], lm[0]) / Math.max(1e-6, d(lm[j], lm[0])); return d3 ? (flat + d3(t, 0) / Math.max(1e-6, d3(j, 0))) / 2 : flat; };
       const size = Math.max(.03, d(lm[0], lm[9])), mid = k => [5, 9, 13, 17].reduce((s, i) => s + lm[i][k], 0) / 4, x = mid('x'), y = mid('y');   // the knuckles: they stay put when the fingers open or close
       const curled = [[8, 6], [12, 10], [16, 14], [20, 18]].every(([t, j]) => out(t, j) < .92);
-      const far = (t, j, k) => out(t, j) > k, point = far(8, 6, 1.1) && [[12, 10], [16, 14], [20, 18]].every(([t, j]) => !far(t, j, 1.0));   // one finger out, the rest folded
+      const far = (t, j, k) => out(t, j) > k, [first, ...rest] = [[8, 6], [12, 10], [16, 14], [20, 18]].map(([t, j]) => out(t, j)), point = first > 1.08 && first - Math.max(...rest) > .2 && rest[1] < 1.05 && rest[2] < 1.05;   // one finger well ahead of the rest, which need not be tightly folded
+      const open = rest.filter(v => v > 1.1).length >= 2, folded = first < .95;
       const two = far(8, 6, 1.1) && far(12, 10, 1.1) && !far(16, 14, 1.0) && !far(20, 18, 1.0) && d(lm[8], lm[12]) > size * .22;               // two fingers in a V
-      return { x, y, size, point, two, curled, tip: lm[8], ratio: curled ? 0 : point || two ? 1 : Math.max(d(lm[4], lm[8]) / size, d3 ? .75 * d3(4, 8) / Math.max(1e-6, d3(0, 9)) : 0), raw: lm[8], cx: (Math.min(...lm.map(p => p.x)) + Math.max(...lm.map(p => p.x))) / 2, cy: (Math.min(...lm.map(p => p.y)) + Math.max(...lm.map(p => p.y))) / 2, span: Math.max((Math.max(...lm.map(p => p.x)) - Math.min(...lm.map(p => p.x))) * aspect, Math.max(...lm.map(p => p.y)) - Math.min(...lm.map(p => p.y))) };
+      return { x, y, size, point, two, open, folded, curled, tip: lm[8], ratio: curled ? 0 : point || two ? 1 : Math.max(d(lm[4], lm[8]) / size, d3 ? .75 * d3(4, 8) / Math.max(1e-6, d3(0, 9)) : 0), raw: lm[8], cx: (Math.min(...lm.map(p => p.x)) + Math.max(...lm.map(p => p.x))) / 2, cy: (Math.min(...lm.map(p => p.y)) + Math.max(...lm.map(p => p.y))) / 2, span: Math.max((Math.max(...lm.map(p => p.x)) - Math.min(...lm.map(p => p.x))) * aspect, Math.max(...lm.map(p => p.y)) - Math.min(...lm.map(p => p.y))) };
   }
   /** The whole picture was searched. Feeds the hands it knows, unless a newer reading came in, and starts following new ones. all: a hand not found counts as missed. */
   update(hands, aspect, now, deep = [], all = true) {
@@ -55,12 +56,33 @@ export class HandTracks {
       if (t.path.length > 40) t.path.splice(0, t.path.length - 40); this.place(t);
     } return this.list(now);
   }
+  /** The flow is exact from one picture to the next but drifts; the finder does not drift but is often some 10 pixels off. So lean on the finder slowly, by the middle of its last few looks. */
+  lean(t, s, now) {
+    const p = this.was(t, now), e = [s.x - p.x, s.y - p.y], far = Math.hypot(e[0] * 1.78, e[1]) > t.span * .45; t.fars = far ? (t.fars || 0) + 1 : 0; const speed = Math.min(1, Math.hypot(t.vx * 1.78, t.vy) / .9); if (far && t.fars < 2 && t.sure !== false && !t.lostFor && speed < .8) return;
+    if (far) { t.path = [{ at: now, x: s.x, y: s.y }]; t.vx = t.vy = 0; t.errs = []; t.fars = 0; return; }
+    (t.errs ||= []).push(e); if (t.errs.length > (speed > .5 ? 3 : 7)) t.errs.splice(0, t.errs.length - (speed > .5 ? 3 : 7)); const mid = k => t.errs.map(q => q[k]).sort((a, b) => a - b)[t.errs.length >> 1], mx = mid(0), my = mid(1), k = .06 + .24 * speed + .3 * Math.min(1, Math.hypot(mx * 1.78, my) / (t.span * .3)) ** 2;
+    for (const q of t.path) { q.x += mx * k; q.y += my * k; } for (const q of t.errs) { q[0] -= mx * k; q[1] -= my * k; }
+  }
+  /** Closing is quick. Letting go needs clear signs for a fifth of a second, because a closed hand is often misread as open; in a fast flick, fewer will do. */
+  grip(t, s, now) {
+    if (Math.hypot(t.vx * 1.78, t.vy) > 1) t.fast = now;
+    if (!t.pinch) { t.count = s.ratio < PINCH.enter ? t.count + (s.ratio < PINCH.enter * .5 && !t.point ? PINCH.frames : 1) : 0; if (!t.count) t.since = now; if (t.count >= (t.point ? 6 : PINCH.frames) && (!t.point || now - (t.since ?? now) > .3)) { t.pinch = true; t.count = 0; t.point = false; t.points = 0; } return; }
+    const clear = s.open && s.ratio > PINCH.exit * 1.4; t.count = s.ratio < PINCH.exit ? Math.max(0, t.count - 2) : t.count + (clear ? 1 : .6); if (!t.count) t.since = now;
+    const flick = now - (t.fast ?? -9) < .25; const long = now - (t.since ?? now); if (t.count >= (flick ? 3 : 5) && long > (flick ? .08 : .2) || t.count >= 1.2 && long > .5) { t.pinch = false; t.count = 0; }
+  }
+  /** Where the fingertip is, seen from the knuckles. While pointing, a look in which the finger seems folded is a misreading: the finger keeps its length. */
+  finger(t, s) {
+    const x = s.raw.x - s.x, y = s.raw.y - s.y, long = Math.hypot(x * 1.78, y); if (t.tipX === undefined) { t.tipX = x; t.tipY = y; t.tips = []; t.long = long; return; }
+    if (!t.point) { t.tipX += (x - t.tipX) * .6; t.tipY += (y - t.tipY) * .6; t.long = Math.max(long, t.long * .9); t.tips.length = 0; return; }
+    t.long = Math.max(long, t.long * .985); if (s.folded || long < t.long * .72) return;
+    t.tips.push([x, y]); if (t.tips.length > 5) t.tips.shift(); const mid = k => t.tips.map(p => p[k]).sort((a, b) => a - b)[t.tips.length >> 1]; t.tipX += (mid(0) - t.tipX) * .4; t.tipY += (mid(1) - t.tipY) * .4;
+  }
   place(t) { const p = t.path.at(-1), dt = Math.max(.004, p.at - (t.shown ?? p.at - 1 / 30)); if (t.shown === p.at) return; t.shown = p.at; t.x = t.rx = p.x; t.y = t.ry = p.y; t.rawTip = { x: p.x + t.tipX, y: p.y + t.tipY }; t.tip = { x: t.tx.next(t.rawTip.x, dt), y: t.ty.next(t.rawTip.y, dt) }; }
   /** Is a hand moving fast? Then the mouth can wait. */
   busy() { return this.tracks.some(t => Math.hypot(t.vx, t.vy) > .25 || t.miss); }
   list(now) {
     this.tracks = this.tracks.filter(t => (!t.miss || t.miss < 3 || now - t.at < (t.sure && now - this.flowing < .3 && Math.hypot(t.vx, t.vy) > .3 && !atEdge(t, EDGE.start) ? 1 : PINCH.lost)) && !(t.at - t.edge > EDGE.after));
-    return this.tracks.map(({ id, x, y, shown: at, pinch, point, two, tip, fist, rx, ry, rawTip }) => ({ id, x, y, at, closed: pinch, fist: pinch && fist, point, two: !!two && !pinch, tip, rawX: rx, rawY: ry, rawTip }));
+    return this.tracks.map(({ id, x, y, shown: at, pinch, point, two, tip, fist, rx, ry, rawTip, open }) => ({ id, x, y, at, palm: open > 2 && !pinch, closed: pinch, fist: pinch && fist, point, two: !!two && !pinch, tip, rawX: rx, rawY: ry, rawTip }));
   }
   /** The square to search for a hand at a given moment, in fractions of the picture's height: where it is going, with room around it. */
   cut(id, now, aspect) {
@@ -69,14 +91,13 @@ export class HandTracks {
     return { x: (p.x + t.cx + t.vx * go) * aspect, y: p.y + t.cy + t.vy * go, side: Math.min(1.1, Math.max(.26, t.side + Math.max(0, t.miss - 4) * .1)) };
   }
   feed(t, s, now) {
-    const dt = Math.max(.004, now - t.at); t.at = now; t.miss = 0; t.fist = s.curled; if (!atEdge(s, EDGE.rest) || Math.hypot(t.vx, t.vy) > EDGE.still || t.edge === undefined) t.edge = now; t.cx = s.cx - s.x; t.cy = s.cy - s.y; t.span = t.span ? t.span + (s.span - t.span) * .4 : s.span;
-    const kt = t.tipX === undefined ? 1 : .6; t.tipX = (t.tipX || 0) + (s.raw.x - s.x - (t.tipX || 0)) * kt; t.tipY = (t.tipY || 0) + (s.raw.y - s.y - (t.tipY || 0)) * kt;
+    const dt = Math.max(.004, now - t.at); t.at = now; t.lostFor = t.miss > 1; t.miss = 0; t.fist = s.curled; if (!atEdge(s, EDGE.rest) || Math.hypot(t.vx, t.vy) > EDGE.still || t.edge === undefined) t.edge = now; t.cx = s.cx - s.x; t.cy = s.cy - s.y; t.span = t.span ? t.span + (s.span - t.span) * .4 : s.span;
+    this.finger(t, s);
     if (this.flowing === undefined || now - this.flowing > .5 || !t.path) {        // no flow (yet): the finder's word alone
       if (t.rx !== undefined) { const k = Math.min(1, dt * 22); t.vx += ((s.x - t.rx) / dt - t.vx) * k; t.vy += ((s.y - t.ry) / dt - t.vy) * k; } t.path = [{ at: now, x: s.x, y: s.y }]; this.place(t);
-    } else { const p = this.was(t, now), ex = s.x - p.x, ey = s.y - p.y, far = Math.hypot(ex * 1.78, ey) > t.span * .45; if (far) { t.path = [{ at: now, x: s.x, y: s.y }]; t.vx = t.vy = 0; } else for (const q of t.path) { q.x += ex * .3; q.y += ey * .3; } }     // the flow drifts a little: lean on the finder, gently, so nothing jumps
-    t.twos = s.two === !!t.two ? 0 : (t.twos || 0) + 1; if (t.twos >= 2) { t.two = s.two; t.twos = 0; } t.points = s.point === t.point ? 0 : t.points + 1; if (t.points >= 2) { t.point = s.point; t.points = 0; }
-    const want = t.pinch ? s.ratio < PINCH.exit : s.ratio < PINCH.enter;
-    const sure = t.pinch ? s.ratio > PINCH.exit * 1.6 : s.ratio < PINCH.enter * .5;   // an unmistakable pose needs no second look
-    t.count = want === t.pinch ? 0 : t.count + (sure ? PINCH.frames : 1); if (t.count >= PINCH.frames) { t.pinch = want; t.count = 0; }
+    } else this.lean(t, s, now);
+    t.twos = s.two === !!t.two ? 0 : (t.twos || 0) + 1; if (t.twos >= 2) { t.two = s.two; t.twos = 0; } // pointing starts quickly but ends only on clear signs, seen again and again: a pointing hand is often misread for a moment, and that must not lift the pen
+    t.open = s.open ? (t.open || 0) + 1 : 0; const over = s.open || s.two ? 1 : s.folded ? .6 : 0; t.points = t.point ? (over ? t.points + over : Math.max(0, t.points - 1)) : s.point ? t.points + 1 : 0; if (!t.points) t.turned = now; if (t.points >= (t.point ? 5 : 2) && (!t.point || now - (t.turned ?? now) > .22)) { t.point = !t.point; t.points = 0; }
+    this.grip(t, s, now);
   }
 }

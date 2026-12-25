@@ -36,7 +36,7 @@ function feedSky() {
   }
 }
 
-const rings = new Map();                                                        // the small circle at each writing fingertip
+const wrote = new Map(), rings = new Map();                                                        // the small circle at each writing fingertip
 let box = null, hands = [], faceReady = false, space = false, mouse = { x: innerWidth / 2, y: innerHeight * .4 };
 const placeVideo = () => { if (!video.videoWidth) return; box = videoBox(video.videoWidth, video.videoHeight, innerWidth, innerHeight); for (const k of ['left', 'top']) video.style[k] = box[k] + 'px'; video.style.width = box.w + 'px'; video.style.height = box.h + 'px'; };
 const showHands = list => {
@@ -46,11 +46,11 @@ const showHands = list => {
   for (const h of list) {
     const late = now - h.at + .012;                                              // the picture was already this old when the answer came
     const tip = spot(h.tip), pen = h.point && !h.closed && tip.y < world.surface(tip.x) - 10; h.pen = pen ? { x: tip.x + world.margin, y: tip.y } : null;     // one finger over the glass writes; down in the snow it is a hand like any other
-    glass.pen(h.id, pen ? { ...h.pen, at: h.at } : null);
+    if (!pen) glass.pen(h.id, null); if (pen) wrote.set(h.id, now); h.wipes = h.palm && now - (wrote.get(h.id) ?? -9) > .5;      // straight after writing, a hand must be clearly open for a while before it wipes
     if (!pen) rings.delete(h.id); else { const o = rings.get(h.id), r = spot(h.rawTip), q = { x: r.x + world.margin, y: r.y, at: h.at, late }; if (!o) rings.set(h.id, glider(q)); else if (o.at !== h.at) reading(o, q); }
 
     // a hand that closes in the free air belongs to the trees until it opens; a fist lowered into the snow turns back to rolling
-    const at = spot(h), s = skyHands.get(h.id) || {}, sx = at.x + world.margin, tipAt = spot(h.tip); if (h.closed && !s.closed) { s.grip = world.pointers.get(h.id)?.held || !(freeAir(sx, at.y) || thingAt(tipAt.x + world.margin, tipAt.y)) ? 'snow' : 'air'; s.dx = tipAt.x - at.x; s.dy = tipAt.y - at.y; }
+    const at = spot(h), s = skyHands.get(h.id) || {}, sx = at.x + world.margin, tipAt = spot(h.rawTip); if (h.closed && !s.closed) { s.grip = world.pointers.get(h.id)?.held || !(freeAir(sx, at.y) || thingAt(tipAt.x + world.margin, tipAt.y)) ? 'snow' : 'air'; s.dx = tipAt.x - at.x; s.dy = tipAt.y - at.y; }
     if (!h.closed) { s.hold = s.grip === 'air' && s.closed && !s.fist; s.grip = null; } else if (s.grip === 'air' && h.fist && at.y > world.surface(at.x) - 12) { s.grip = 'snow'; decor.cancel(h.id); }
     s.closed = h.closed; s.fist = h.fist; s.point = h.point && !h.closed; s.two = h.two; s.tx = tipAt.x - at.x; s.ty = tipAt.y - at.y; skyHands.set(h.id, s); const up = s.grip === 'air';
     world.setPointer(h.id, { ...spot({ x: h.rawX, y: h.rawY }), idle: pen || up, hidden: pen || up && !h.fist, closed: h.closed && !up, at: h.at, late, follow: C.hand.follow });
@@ -153,7 +153,7 @@ let last = performance.now(), acc = 0; const DT = 1 / 120, stats = { frames: 0, 
 function frame(now) {
   acc = Math.min(acc + (now - last) / 1000, .06); last = now; const t = performance.now();
   const spent = acc; while (acc >= DT) { world.step(DT); acc -= DT; }
-  const dt = spent - acc; if (dt > 0) { feedSky(); decor.step(dt, x => world.surface(x - world.margin)); if (decor.zooming()) seen.zoom = true; sceneEvents(); teach(world.time); for (const o of rings.values()) for (let i = 0; i < 2; i++) glide(o, dt / 2); breathe(dt); for (const p of world.pointers.values()) if (!p.closed && !p.idle) glass.hand(p.id, p.x + world.margin, p.y, p.vx, p.vy, C.glass.palm, p.follow ? C.glass.swipe : C.glass.swipe * 2.6); glass.step(dt); }
+  const dt = spent - acc; if (dt > 0) { feedSky(); decor.step(dt, x => world.surface(x - world.margin)); if (decor.zooming()) seen.zoom = true; sceneEvents(); teach(world.time); for (const [id, o] of rings) for (let i = 0; i < 2; i++) { glide(o, dt / 2); glass.pen(id, { x: o.x, y: o.y }, dt / 2); } breathe(dt); for (const p of world.pointers.values()) if (!p.closed && !p.idle && (!p.follow || hands.find(h => h.id === p.id)?.wipes)) glass.hand(p.id, p.x + world.margin, p.y, p.vx, p.vy, C.glass.palm, p.follow ? C.glass.swipe : C.glass.swipe * 2.6); glass.step(dt); }
   for (const e of world.events) sound.play(e); world.events.length = 0; sound.update(world.rolling, world.sweeping, breathing, glass.rub);
   keepUp(now); view.lean = stage.cam; stage.lamp.solid = !!snap; stage.draw(decor, dt, world.time); view.draw(world); pane.draw(glass, behind, now, view.shy ? [] : [...rings.values()]); if (snap) { snap(compose({ video, box, back: $('back'), scene: canvas, glass: $('glass'), live: !!camera.stream })); snap = null; } const ms = performance.now() - t; stats.frames++; stats.work += ms; stats.worst = Math.max(stats.worst, ms); requestAnimationFrame(frame);
 }

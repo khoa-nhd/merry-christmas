@@ -2,7 +2,7 @@ import { GIANTS } from './giants.js';
 import { TREE, reach, onTree, THINGS, HANG, GIFTS, STAR } from './shapes.js';
 /** The rules of play in the air: grow trees, hang things, lights, sprays, zoom. Positions are screen pixels at 720 tall; no drawing here.
  *  Tell it about every hand each frame with hand(id, {x, y, closed, fist, point, air}); `air` is false while the hand is busy with snow or mist. */
-export const D = { trees: 1, size: .88, hold: .45, throwAt: 950, turns: 2, wrapTurns: 2.2, front: 36, onTree: 60, clapNear: 190, clapSpeed: 520, spray: 13, finale: 5 };
+export const D = { trees: 1, size: .88, hold: .45, throwAt: 720, turns: 2, wrapTurns: 2.2, front: 36, onTree: 60, clapNear: 190, clapSpeed: 520, spray: 13, finale: 5 };
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = t => t * t * (3 - 2 * t), wrap = a => a - TAU * Math.round(a / TAU);
 const rot = (p, a) => { const c = Math.cos(a), s = Math.sin(a); return { x: c * p.x - s * p.z, y: p.y, z: s * p.x + c * p.z }; };
 
@@ -55,7 +55,7 @@ export class Decor {
   open(m) { if (m.carry) { m.mode = null; this.letGo(m, true); return; } const mode = m.mode; m.mode = null; if (mode === 'fist' && m.charge > .12) this.burst(m.x, m.y); else if (m.held) this.drop(m); m.held = null; }
   drop(m) {
     const x = m.x, y = m.y, thing = m.held; m.held = null; const at = this.treeAt(x, y, thing === STAR ? .7 : .35);
-    if (at && this.attach(at.tree, thing, x, y)) return; this.fall(thing, x, y, clamp((m.vx || 0) * .5, -500, 500), clamp((m.vy || 0) * .5, -500, 300));
+    if (at && this.attach(at.tree, thing, x, y)) return; const q = this.toss(m); this.fall(thing, x, y, clamp(q.vx * .75, -900, 900), clamp(q.vy * .75, -800, 300));
   }
   /** Hang a thing where it was let go: it stays at that very spot on the screen. False if it can't go there. */
   attach(tree, thing, x, y, to = null, delay = 0) {
@@ -89,7 +89,8 @@ export class Decor {
   change(b) { if (b.was || b.grow < .6) return false; const kind = this.nextKind(); if (!kind) return false; b.was = b.kind; b.kind = kind; b.turn = 0; this.say('changed', this.on2d(b).x); return true; }
   /** Two fingers held still, or a double click: over a shape it changes, elsewhere something new appears. */
   conjure(x, y) { const b = this.giantAt(x, y, 1.15); return b ? this.change(b) : !!this.bring(x, y); }
-  letGo(m, thrown = false) { const b = m.carry; if (!b) return; m.carry = null; b.carried = false; if (thrown && m.age > .16 && Math.hypot(m.vx || 0, m.vy || 0) > D.throwAt) { const p = this.on2d(b); b.fly = { x: p.x, y: p.y, vx: clamp(m.vx, -1800, 1800), vy: clamp(m.vy, -1800, 1800), t: 0 }; } }
+  toss(m) { return m.peak && this.time - m.peak.t < .28 ? m.peak : { v: Math.hypot(m.vx || 0, m.vy || 0), vx: m.vx || 0, vy: m.vy || 0 }; }
+  letGo(m, thrown = false) { const b = m.carry; if (!b) return; m.carry = null; b.carried = false; const q = this.toss(m); if (thrown && m.age > .16 && q.v > D.throwAt) { const p = this.on2d(b), k = Math.max(1, 1000 / q.v); b.fly = { x: p.x, y: p.y, vx: clamp(q.vx * k, -1800, 1800), vy: clamp(q.vy * k, -1800, 1800), t: 0 }; } }
   stepGiants(dt) {
     for (const m of this.hands.values()) {
       const slow = Math.hypot(m.vx || 0, m.vy || 0) < 300; if (!m.two || !m.air) { m.vee = 0; m.veed = false; } else if (!m.veed) { m.vee = slow ? (m.vee || 0) + dt : Math.max(0, (m.vee || 0) - dt * 2); if (m.vee > D.hold) { m.veed = true; this.conjure(m.x, m.y); } }
@@ -122,9 +123,15 @@ export class Decor {
 
   step(dt, surface) {
     this.time += dt; const list = [...this.hands.values()];
-    for (const m of list) { if (m.fresh) { m.vx = (m.vx || 0) * .6 + (m.x - m.px) / dt * .4; m.vy = (m.vy || 0) * .6 + (m.y - m.py) / dt * .4; m.px = m.x; m.py = m.y; } if (m.mode === 'fist') m.charge = Math.min(1, m.charge + dt * 1.6); m.age = (m.age || 0) + dt; const a = m.point || m.stirs ? m.circle.feed(m.x, m.y, dt) : (m.circle.reset(), 0); if (a && m.air) { this.wind(m.circle.x, m.circle.y, a, dt); if (m.held && m.stirs) { m.held = null; m.mode = null; } } }
+    for (const m of list) { if (m.fresh) { m.vx = (m.vx || 0) * .6 + (m.x - m.px) / dt * .4; m.vy = (m.vy || 0) * .6 + (m.y - m.py) / dt * .4; m.px = m.x; m.py = m.y; } const v = Math.hypot(m.vx || 0, m.vy || 0); if (!m.peak || v > m.peak.v || this.time - m.peak.t > .28) m.peak = { v, vx: m.vx || 0, vy: m.vy || 0, t: this.time };      // the fastest it went just now: a throw is over before the open hand is noticed
+      if (m.mode === 'fist') m.charge = Math.min(1, m.charge + dt * 1.6); m.age = (m.age || 0) + dt; const a = m.point || m.stirs ? m.circle.feed(m.x, m.y, dt) : (m.circle.reset(), 0); if (a && m.air) { this.wind(m.circle.x, m.circle.y, a, dt); if (m.held && m.stirs) { m.held = null; m.mode = null; } } }
     const two = list.filter(m => m.closed && (m.mode === 'hold' || m.mode === 'zoom' || m.mode === 'fist'));                // both hands pinching: hold the whole scene
-    if (two.length === 2) { const [a, b] = two, d = Math.max(60, Math.hypot(a.x - b.x, a.y - b.y)), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, ang = Math.atan2((b.y - a.y) * Math.sign(b.x - a.x || 1), Math.abs(b.x - a.x)); for (const m of two) { m.mode = 'zoom'; m.held = null; this.letGo(m); } if (this.pair) { this.cam.scale(clamp(d / this.pair.d, .8, 1.25)); this.cam.turn((x - this.pair.x) * .006 + clamp(ang - this.pair.ang, -.2, .2) * .8, (y - this.pair.y) * .0022); } this.pair = { d, x, y, ang }; } else this.pair = null;
+    if (two.length === 2) {
+      const [a, b] = two, x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, now = [Math.max(60, Math.hypot(a.x - b.x, a.y - b.y)), x, y, Math.atan2((b.y - a.y) * Math.sign(b.x - a.x || 1), Math.abs(b.x - a.x))]; for (const m of two) { m.mode = 'zoom'; m.held = null; this.letGo(m); }
+      if (!this.pair) this.pair = { soft: [...now], used: [...now] }; const { soft, used } = this.pair, play = [5, 3, 3, .02];      // a little play, like a loose handle: hands held still leave the scene still
+      for (let i = 0; i < 4; i++) { soft[i] += (now[i] - soft[i]) * (1 - Math.exp(-dt * 16)); } const move = i => { const e = soft[i] - used[i], g = Math.max(0, Math.abs(e) - play[i]) * Math.sign(e); used[i] += g; return [used[i], g]; };
+      const was = used[0], [size] = move(0); this.cam.scale(clamp(size / was, .8, 1.25)); this.cam.turn(move(1)[1] * .006 + clamp(move(3)[1], -.2, .2) * .8, move(2)[1] * .0022);
+    } else this.pair = null;
     if (list.length >= 2) { const [a, b] = list, d = Math.hypot(a.x - b.x, a.y - b.y); if (a.shut === b) a.closing = Math.max(a.closing * Math.exp(-dt * 5), (a.gap - d) / dt * .5 + a.closing * .5 * Math.exp(-dt * 5)); else { a.shut = b; a.closing = 0; } a.gap = d; this.clapCheck(a, b); }
 
     for (const t of this.trees) {

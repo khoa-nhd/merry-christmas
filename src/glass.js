@@ -42,11 +42,11 @@ export class Glass {
   }
 
   /** A fingertip on the glass. Readings may be far apart: the line is a smooth curve through them. null lifts the finger. */
-  pen(id, p) {
+  pen(id, p, every = .016) {
     let s = this.pens.get(id); if (!p) { if (s) s.up = true; return; }
     if (!s || s.up) { this.pens.set(id, { x: p.x, y: p.y, last: p, mid: p, at: p.at, q: [], run: 0 }); return; }
     if (p.at !== undefined && p.at === s.at) return;
-    const gap = p.at === undefined ? .016 : clamp(p.at - s.at, .012, .2), mid = { x: (s.last.x + p.x) / 2, y: (s.last.y + p.y) / 2 };
+    const gap = p.at === undefined ? every : clamp(p.at - s.at, .012, .2), mid = { x: (s.last.x + p.x) / 2, y: (s.last.y + p.y) / 2 };
     s.q.push({ a: s.mid, b: s.last, c: mid, t: 0, T: gap }); s.last = p; s.mid = mid; s.at = p.at;
   }
   stepPen(id, s, dt) {

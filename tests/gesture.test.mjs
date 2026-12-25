@@ -5,7 +5,7 @@ import { videoBox } from '../src/hands.js';
 const hand = (x, y, gap) => { const p = Array.from({ length: 21 }, () => ({ x, y })); p[0] = { x, y: y + .3 }; p[9] = { x, y: y + .1 }; for (const [t, j] of [[8, 6], [12, 10], [16, 14], [20, 18]]) { p[t] = { x, y: y - .05 }; p[j] = { x, y: y + .08 }; } p[4] = { x: x - gap, y: y - .05 }; return p; };
 const feed = (h, list) => { let t = 0, n = 0, prev = false; for (const g of list) { const [p] = h.update([hand(.5, .5, g)], 1, t += .033); if (p.closed !== prev) { n++; prev = p.closed; } } return { n, prev }; };
 test('a jittery pinch does not flicker', () => { const r = feed(new HandTracks(), Array.from({ length: 60 }, (_, i) => i < 5 ? .2 : i < 9 ? .03 : .045 + (i % 2) * .023)); assert.equal(r.n, 1, 'changed ' + r.n + ' times'); });
-test('pinch then release', () => assert.deepEqual(feed(new HandTracks(), [.2, .2, .03, .03, .03, .2, .2, .2]), { n: 2, prev: false }));
+test('pinch then release', () => assert.deepEqual(feed(new HandTracks(), [.2, .2, .03, .03, .03, .2, .2, .2, .2, .2, .2, .2, .2, .2, .2]), { n: 2, prev: false }));
 test('two hands keep their identity; a lost hand goes away', () => {
   const h = new HandTracks(), a = h.update([hand(.2, .5, .2), hand(.8, .5, .2)], 1, 0), b = h.update([hand(.78, .5, .2), hand(.22, .5, .2)], 1, .03);
   assert.equal(b.find(p => p.x < .5).id, a.find(p => p.x < .5).id); assert.equal(h.update([], 1, .1).length, 2); h.update([], 1, .3); assert.equal(h.update([], 1, .7).length, 0);
@@ -23,3 +23,8 @@ test('a fist is told apart from a pinch', () => {
   const a = new HandTracks(); for (let i = 0; i < 6; i++) [p] = a.update([fist(.5, .5)], 1, i * .05); assert.ok(p.closed && p.fist);
   const b = new HandTracks(); for (let i = 0; i < 6; i++) [p] = b.update([hand(.5, .5, .03)], 1, i * .05); assert.ok(p.closed && !p.fist);
 });
+test('one misread look neither lifts the writing finger nor moves its tip', () => {
+  const pose = (x, y, tips) => { const p = Array.from({ length: 21 }, () => ({ x, y })); p[0] = { x, y: y + .12 }; [[5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]].forEach(([a, b, c], i) => { const fx = x + (i - 1.5) * .02; p[a] = { x: fx, y }; p[b] = { x: fx, y: y - .05 }; p[c] = { x: fx, y: tips[i] ? y - .12 : y - .01 }; }); p[4] = { x: x - .06, y: y + .03 }; return p; };
+  const h = new HandTracks(), one = [1, 0, 0, 0], none = [0, 0, 0, 0], all = [1, 1, 1, 1]; let t = 0, l; const see = (tips, n = 1) => { for (let i = 0; i < n; i++) l = h.update([pose(.5, .5, tips)], 1.78, t += .04); return l[0]; };
+  see(one, 8); const y = l[0].rawTip.y; assert.ok(l[0].point); see(none, 2); assert.ok(l[0].point && !l[0].closed); assert.ok(Math.abs(l[0].rawTip.y - y) < .004, 'tip jumped'); see(one, 3); see(all, 3); assert.ok(l[0].point); see(one, 6); assert.ok(l[0].point); see(all, 8); assert.ok(!l[0].point && l[0].palm); see(one, 4); see(none, 12); assert.ok(l[0].closed && !l[0].point); });
+test('a few misread looks do not open a closed hand; really opening it does, within a third of a second', () => { const h = new HandTracks(); let t = 0, l; const see = (r, n) => { for (let i = 0; i < n; i++) [l] = h.update([hand(.5, .5, r)], 1, t += .045); }; see(.2, 4); see(.03, 4); assert.ok(l.closed); see(.2, 3); assert.ok(l.closed); see(.03, 4); assert.ok(l.closed); see(.2, 8); assert.ok(!l.closed); });
