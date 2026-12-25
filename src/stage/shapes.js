@@ -49,6 +49,13 @@ export function lights(seed = 3) {
   return c.done();
 }
 
+/** The bright end of the string of lights a winding hand holds: a soft gold halo, a white heart, a few glints round it. */
+export function head(seed = 4) {
+  const c = new Cloud(seed), r = c.r; c.add(0, 0, 0, mul(COLOR.gold, .5), .8); c.add(0, 0, 0, [1, .86, .55], .34); c.add(0, 0, 0, COLOR.white, .17);
+  for (let i = 0; i < 16; i++) { const a = r() * TAU, d = .08 + r() * .14; c.add(Math.cos(a) * d, (r() - .5) * .2, Math.sin(a) * d, r() < .5 ? COLOR.white : COLOR.gold, .035 + r() * .03); }
+  return c.done();
+}
+
 const sphere = (i, n) => { const y = 1 - 2 * (i + .5) / n, q = Math.sqrt(1 - y * y), a = i * GOLDEN; return [Math.cos(a) * q, y, Math.sin(a) * q]; };
 const inStar = (x, y, R = 1, q = .42) => { let a = Math.atan2(x, y); const s = TAU / 5; a = Math.abs(((a % s) + s) % s - s / 2); const px = Math.hypot(x, y) * Math.sin(s / 2 - a), py = Math.hypot(x, y) * Math.cos(s / 2 - a), ax = 0, ay = R, bx = R * q * Math.sin(s / 2), by = R * q * Math.cos(s / 2); return (bx - ax) * (py - ay) - (by - ay) * (px - ax) <= 0; };
 const make = {

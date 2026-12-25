@@ -1,6 +1,6 @@
 /** What a hand is doing: open, a fist, a pinch, one finger or two. Each look at the hand gives a chance for every pose; the belief gathers them over time.
  *  Clear looks change its mind in two (under a tenth of a second); one or two wrong ones, or a blurred moment, do not. No browser parts here. */
-export const POSE = { bend: .8, width: .04, enter: .27, exit: .4, soft: .032, doubt: .03, change: .05, yes: .8, no: .2, hold: .45, flick: .7 };
+export const POSE = { bend: .8, width: .04, enter: .35, exit: .47, soft: .032, doubt: .03, change: .05, yes: .8, no: .2, hold: .45, flick: .7 };
 export const NAMES = ['open', 'fist', 'pinch', 'point', 'two'];
 const sig = v => 1 / (1 + Math.exp(-v)), mid3 = (a, b, c) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
 /** How stretched each of the four fingers is, 0 to 1. The length from knuckle to tip against the length along the joints works whichever way a finger points, also straight at the camera.

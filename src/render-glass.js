@@ -14,7 +14,8 @@ export class GlassView {
    *  back(g, w, h) paints the camera picture and the snow into a small canvas. */
   draw(glass, back, now, tips) {
     const g = this.g, { width: w, height: h } = this.cv; if (!glass.any && !tips.length && this.clear) return;
-    if (now - (this.drawn || 0) < (glass.pens.size || tips.length || glass.drips.length ? 12 : 30)) return;   // writing and running water at full speed, drying mist at half this.drawn = now;
+    if (now - (this.drawn || 0) < (glass.pens.size || tips.length || glass.drips.length ? 12 : 30)) return;   // writing and running water at full speed, drying mist at half
+    this.drawn = now;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); this.clear = !glass.any && !tips.length;
     if (glass.any) {
       const { cols, rows, wet } = glass;

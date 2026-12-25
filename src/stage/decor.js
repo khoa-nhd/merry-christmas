@@ -1,10 +1,16 @@
 import { GIANTS } from './giants.js';
 import { tumble, rouse } from './lying.js';
+import { gather, flung } from '../glide.js';
 import { TREE, reach, onTree, THINGS, HANG, GIFTS, STAR } from './shapes.js';
 /** The rules of play in the air: grow trees, hang things, lights, sprays, zoom. Positions are screen pixels at 720 tall; no drawing here.
  *  Tell it about every hand each frame with hand(id, {x, y, closed, fist, point, air}); `air` is false while the hand is busy with snow or mist. */
-export const D = { trees: 1, size: .88, hold: .45, throwAt: 800, turns: 2, wrapTurns: 2.2, front: 36, onTree: 60, clapNear: 190, clapSpeed: 520, spray: 13, finale: 5, show: 17, again: 60, raise: .8, high: 330 };
+export const D = { trees: 1, size: .88, hold: .45, throwAt: 800, turns: 2, wrapTurns: 2.5, reachX: 260, whole: .97, front: 36, onTree: 60, clapNear: 190, clapSpeed: 520, spray: 13, finale: 5, show: 17, again: 60, raise: .8, high: 330, ready: .7, both: .5 };
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = t => t * t * (3 - 2 * t), wrap = a => a - TAU * Math.round(a / TAU);
+/** Adds `d` of height to the built part lo..hi: first towards the hand at `t`, the rest on both sides (`up` of it upward), and what meets the foot or the tip goes the other way. */
+function spread(lo, hi, d, t, up = .5) {
+  const a = clamp(t - hi, 0, d), b = clamp(lo - t, 0, d - a), rest = d - a - b; hi += a + rest * up; lo -= b + rest * (1 - up);
+  if (hi > 1) { lo -= hi - 1; hi = 1; } if (lo < 0) { hi -= lo; lo = 0; } return [lo, Math.min(1, hi)];
+}
 const rot = (p, a) => { const c = Math.cos(a), s = Math.sin(a); return { x: c * p.x - s * p.z, y: p.y, z: s * p.x + c * p.z }; };
 
 /** Notices when something is moving round and round. Gives the signed angle turned since the last call, once it is surely a circle. */
@@ -22,7 +28,7 @@ export class Circler {
 }
 
 export class Decor {
-  constructor(cam, W, rnd = Math.random) { this.cam = cam; this.W = W; this.rnd = rnd; this.trees = []; this.giants = []; this.turnOf = 0; this.front = []; this.hands = new Map(); this.events = []; this.on = false; this.next = 0; this.time = 0; this.view = null; this.gone = []; this.clapped = -9; this.pair = null; }
+  constructor(cam, W, rnd = Math.random) { this.cam = cam; this.W = W; this.rnd = rnd; this.trees = []; this.giants = []; this.turnOf = 0; this.front = []; this.hands = new Map(); this.events = []; this.on = false; this.next = 0; this.time = 0; this.view = null; this.gone = []; this.clapped = -9; this.pair = null; this.rings = new Map(); }
   say(type, x, extra) { this.events.push({ type, x, ...extra }); }
 
   // ---------- where things are ----------
@@ -33,8 +39,8 @@ export class Decor {
 
   // ---------- hands ----------
   hand(id, h) {
-    let m = this.hands.get(id); if (!m) this.hands.set(id, m = { circle: new Circler(), closed: false, x: h.x, y: h.y, held: null, spin: 0, charge: 0 });
-    Object.assign(m, { px: m.x, py: m.y, x: h.x, y: h.y, point: h.point, two: h.two, palm: h.palm, mouse: h.mouse, fist: h.fist, air: h.air, was: m.closed, closed: h.closed, fresh: true });
+    let m = this.hands.get(id); if (!m) this.hands.set(id, m = { id, circle: new Circler(), closed: false, x: h.x, y: h.y, held: null, spin: 0, charge: 0 });
+    Object.assign(m, { px: m.x, py: m.y, x: h.x, y: h.y, point: h.point, two: h.two, palm: h.palm, mouse: h.mouse, fist: h.fist, air: h.air, wind: h.mouse ? null : h.wind, was: m.closed, closed: h.closed, fresh: true });
     if (h.closed && m.was && h.fist && m.mode === 'hold' && m.made && m.age < .35) { m.mode = 'fist'; m.charge = 0; m.held = null; }   // the fingers were only on their way to a fist
     if (h.closed && !m.was) this.close(m, h); if (!h.closed && m.was) this.open(m);
   }
@@ -43,9 +49,9 @@ export class Decor {
   busy(id) { const m = this.hands.get(id); return !!m && (!!m.held || !!m.carry || m.mode === 'fist' || m.mode === 'zoom'); }
   leave(id) { const m = this.hands.get(id); if (!m) return; for (const o of this.hands.values()) if (o !== m) this.clapCheck(m, o, 60); this.letGo(m); if (m.held) this.drop(m); this.hands.delete(id); }
   close(m, h) {
-    m.mode = null; if (!h.air) return; const on = this.front.findLast?.(i => Math.hypot(i.x - m.x, i.y - m.y) < i.r + 16);
-    if (h.fist && !on) { m.mode = 'fist'; m.charge = 0; return; }
-    const big = !on && this.giantAt(m.x, m.y); if (big) { const p = this.on2d(big); big.carried = true; m.mode = 'hold'; m.made = false; m.age = 0; m.carry = big; m.vx = m.vy = 0; m.ox = p.x - m.x; m.oy = p.y - m.y; this.say('take', m.x, { thing: { sound: 'glass' } }); return; }
+    m.mode = null; m.age = 0; if (!h.air) return; const on = this.front.findLast?.(i => Math.hypot(i.x - m.x, i.y - m.y) < i.r + 16);
+    const big = !on && this.giantAt(m.x, m.y); if (h.fist && !on && !big) { m.mode = 'fist'; m.charge = 0; return; }
+    if (big) { const p = this.on2d(big); big.carried = true; m.mode = 'hold'; m.made = false; m.age = 0; m.carry = big; m.vx = m.vy = 0; m.ox = p.x - m.x; m.oy = p.y - m.y; this.say('take', m.x, { thing: { sound: 'glass' } }); return; }
     m.mode = 'hold'; m.age = 0; if (on) { this.front.splice(this.front.indexOf(on), 1); m.held = on.thing; m.made = false; } else m.made = true, m.held = this.choose(m.x, m.y); this.say('take', m.x, { thing: m.held });
   }
   /** Near a bare tree top it is the star; low by the foot, a gift; otherwise the next thing to hang. */
@@ -53,7 +59,7 @@ export class Decor {
     for (const tree of this.trees) { if (tree.grow < .95) continue; const s = this.spot(tree, x, y); if (s.t > .84 && s.t < 1.5 && Math.abs(s.u) < .9 && !tree.star) return STAR; if (s.v < .75 && s.v > -.4 && Math.abs(s.u) < 2.3) return GIFTS[this.next++ % GIFTS.length]; }
     return HANG[this.next++ % HANG.length];
   }
-  open(m) { if (m.carry) { m.mode = null; this.letGo(m, true); return; } const mode = m.mode; m.mode = null; if (mode === 'fist' && m.charge > .12) this.burst(m.x, m.y); else if (m.held) this.drop(m); m.held = null; }
+  open(m) { if (m.carry) { m.mode = null; this.letGo(m, true); return; } const mode = m.mode; m.mode = null; if (mode === 'fist' && m.charge >= D.ready) this.burst(m.x, m.y); else if (m.held) this.drop(m); m.held = null; }
   drop(m) {
     const x = m.x, y = m.y, thing = m.held; m.held = null; const at = this.treeAt(x, y, thing === STAR ? .7 : .35);
     if (at && this.attach(at.tree, thing, x, y)) return; const q = this.toss(m); this.fall(thing, x, y, clamp(q.vx * .75, -900, 900), clamp(q.vy * .75, -800, 300));
@@ -90,7 +96,7 @@ export class Decor {
   change(b) { if (b.was || b.grow < .6) return false; const kind = this.nextKind(); if (!kind) return false; b.was = b.kind; b.kind = kind; b.turn = 0; this.say('changed', this.on2d(b).x); return true; }
   /** Two fingers held still, or a double click: over a shape it changes, elsewhere something new appears. */
   conjure(x, y) { const b = this.giantAt(x, y, 1.15); return b ? this.change(b) : !!this.bring(x, y); }
-  toss(m) { return m.peak && this.time - m.peak.t < .28 ? m.peak : { v: Math.hypot(m.vx || 0, m.vy || 0), vx: m.vx || 0, vy: m.vy || 0 }; }
+  toss(m) { const x = m.vx || 0, y = m.vy || 0; return flung(m.mouse ? {} : m, x, y, this.time); }      // a mouse button is noticed at once
   letGo(m, thrown = false) { const b = m.carry; if (!b) return; m.carry = null; b.carried = false; const q = this.toss(m); if (thrown && m.age > .16 && q.v > D.throwAt) { const p = this.on2d(b), k = Math.max(1, 1000 / q.v); b.fly = { x: p.x, y: p.y, vx: clamp(q.vx * k, -1800, 1800), vy: clamp(q.vy * k, -1800, 1800), t: 0 }; } }
   stepGiants(dt) {
     for (const m of this.hands.values()) {
@@ -108,16 +114,53 @@ export class Decor {
   ripen(t, dt, done) { t.idle += dt; if (t.to < 1 && t.idle > .9) { if (t.to > .35) t.to = Math.min(1, t.to + dt * .5); else { t.to = 0; t.dying = true; } if (t.to === 1) done(this.cam.project((t.at || t).x, 0, (t.at || t).z).x); } }
 
   // ---------- trees ----------
-  wind(x, y, angle, dt) {
-    const turn = Math.abs(angle) / TAU, half = this.giants.find(b => b.to < 1 && !b.dying && Math.hypot(this.on2d(b).x - x, this.on2d(b).y - y) < 170); if (half) { half.idle = 0; half.to = Math.min(1, half.to + turn / D.turns); if (half.to === 1) this.say('shape', x); return; }
-    const big = this.giantAt(x, y); if (big) { big.extra = clamp(big.extra + angle * .8, -7, 7); return; }
-    let tree = this.trees.find(t => t.grow < 1 && !t.dying && Math.abs(this.cam.project(t.x, 0, t.z).x - x) < 190) || this.treeAt(x, y, .5)?.tree || this.trees.find(t => { const s = this.spot(t, x, y); return !t.dying && s.t > .5 && s.t < 1.75 && Math.abs(s.u) < 1.1; });   // a circle drawn a little too high still means the tree
-    if (!tree && this.trees.length < D.trees && !this.trees.some(t => Math.abs(this.cam.project(t.x, 0, t.z).x - x) < 120)) { const g = this.cam.ground(clamp(x, 90, this.W - 90)); tree = { x: g.x, z: g.z, grow: 0, to: 0, wrap: 0, toWrap: 0, spin: 0, extra: 0, light: 0, items: [], star: null, idle: 0, seed: this.trees.length }; this.trees.push(tree); this.say('sprout', x); }
-    if (!tree) { if (!this.giants.some(b => Math.hypot(this.on2d(b).x - x, this.on2d(b).y - y) < 120) && this.bring(x, y, false)) this.say('sprout', x); return; } tree.idle = 0;
-    if (tree.to < 1) { tree.to = Math.min(1, tree.to + turn / D.turns); if (tree.to === 1) this.say('grown', x); }
-    else if (tree.grow > .95 && tree.toWrap < 1) { tree.toWrap = Math.min(1, tree.toWrap + turn / D.wrapTurns); if (tree.toWrap === 1) this.say('wrapped', x); }
-    else tree.extra = clamp(tree.extra + angle * .5, -5, 5);
+  /** The mouse has no depth to go round in, so its flat circle is read as one: the lower side is near, the right side is right. */
+  mouseWind(m, dt) {
+    const c = m.circle, a = m.point ? c.feed(m.x, m.y, dt) : (c.reset(), 0); if (!a || !m.air) return null;
+    return { turn: Math.abs(a), way: a > 0 ? -1 : 1, angle: Math.atan2(m.x - c.x, m.y - c.y), x: c.x, y: c.y };
   }
+  /** A hand going round an upright axis at screen x = w.x, at height w.y: that winds up a tree, then its lights, then spins it. */
+  wind(id, w) {
+    const { x, y, way } = w, turn = w.turn / TAU, spun = -way * w.turn;
+    const column = b => !b.dying && !b.fly && Math.abs(this.on2d(b).x - x) < 170;   // the axis is upright: climbing or sinking is still the same thing being wound
+    const half = this.giants.find(b => b.to < 1 && column(b)); if (half) { half.idle = 0; half.to = Math.min(1, half.to + turn / D.turns); if (half.to === 1 && turn) this.say('shape', x); this.circleGiant(id, w, half); return; }
+    const big = this.giantAt(x, y); if (big) { big.extra = clamp(big.extra + spun * .8, -7, 7); this.circleGiant(id, w, big); return; }
+    const across = t => Math.abs(this.cam.project(t.x, 0, t.z).x - x);
+    let tree = this.trees.find(t => (t.to < 1 || t.toWrap < 1) && across(t) < D.reachX) || this.treeAt(x, y, .5)?.tree || this.trees.find(t => !t.dying && across(t) < Math.max(170, 1.1 * this.spot(t, x, y).k));   // wound a little too high or too low still means the tree
+    if (!tree && turn && this.trees.length < D.trees && !this.trees.some(t => across(t) < 120)) { const g = this.cam.ground(clamp(x, 90, this.W - 90)); tree = { x: g.x, z: g.z, grow: 0, to: 0, lo: 0, hi: 0, toLo: 0, toHi: 0, wrap: 0, toWrap: 0, wrapLo: 0, wrapHi: 0, toWrapLo: 0, toWrapHi: 0, ref: null, dir: 0, spin: 0, extra: 0, light: 0, items: [], star: null, idle: 0, seed: this.trees.length }; tree.lo = tree.hi = tree.toLo = tree.toHi = clamp(this.spot(tree, x, y).t, 0, 1); this.trees.push(tree); this.say('sprout', x); }
+    if (!tree) { if (!turn) return; const old = this.giants.find(column); if (old) { old.extra = clamp(old.extra + spun * .8, -7, 7); this.circleGiant(id, w, old); return; } const b = this.bring(x, Math.min(y, 420), false); if (b) { this.say('sprout', x); this.circleGiant(id, w, b); } return; }
+    const height = this.spot(tree, x, y).t, t = clamp(height, 0, 1); this.circleTree(id, w, tree, clamp(height, .07, 1.05)); if (!turn) return;
+    tree.idle = 0; tree.dying = false; if (tree.ref === null) tree.ref = t; else if (Math.abs(t - tree.ref) > .04) { tree.dir = Math.sign(t - tree.ref); tree.ref = t; }
+    const up = .5 + .2 * tree.dir;
+    if (tree.to < 1) this.raise(tree, turn / D.turns, t, up, x);
+    else if (tree.grow > .95 && tree.toWrap < 1) {
+      if (!tree.toWrap) tree.wrapLo = tree.wrapHi = tree.toWrapLo = tree.toWrapHi = t;
+      [tree.toWrapLo, tree.toWrapHi] = spread(tree.toWrapLo, tree.toWrapHi, turn / D.wrapTurns, t, up); tree.toWrap = tree.toWrapHi - tree.toWrapLo;
+      if (tree.toWrap > D.whole) { tree.toWrapLo = 0; tree.toWrapHi = tree.toWrap = 1; this.say('wrapped', x); }
+    } else tree.extra = clamp(tree.extra + spun * .5, -5, 5);
+  }
+  /** More of the tree itself; nearly all of it is all of it. */
+  raise(tree, d, t, up, x) {
+    [tree.toLo, tree.toHi] = spread(tree.toLo, tree.toHi, d, t, up); tree.to = tree.toHi - tree.toLo;
+    if (tree.to > D.whole) { tree.toLo = 0; tree.toHi = tree.to = 1; this.say('grown', x); }
+  }
+
+  // ---------- the ring of light round what is being wound ----------
+  circleTree(id, w, tree, t) { const r = TREE.r * 1.12 * (1 - clamp(t, 0, 1)) ** .86 + .24; this.circle(id, w, tree.x, TREE.low + t * (TREE.h - TREE.low) - .2 * r, tree.z, r); }
+  circleGiant(id, w, b) { this.circle(id, w, b.at.x, clamp(this.cam.unproject(w.x, w.y, .9).y, b.at.y - b.size, b.at.y + b.size), b.at.z, b.size * 1.05); }
+  circle(id, w, x, y, z, r) {
+    let g = this.rings.get(id); if (!g) this.rings.set(id, g = { a: w.angle, x, y, z, r, light: 0, pa: w.angle, py: y });
+    Object.assign(g, { to: { a: w.angle, x, y, z, r }, idle: 0 });
+  }
+  /** The head of light glides after the hand, however the news of it comes, and dies down softly when the winding stops. */
+  stepRings(dt) {
+    for (const [id, g] of this.rings) {
+      g.idle += dt; const on = g.idle < .25, k = 1 - Math.exp(-dt * 12); g.light += ((on ? 1 : 0) - g.light) * (1 - Math.exp(-dt * (on ? 9 : 3.5))); if (!on && g.light < .02) { this.rings.delete(id); continue; }
+      g.pa = g.a; g.py = g.y; g.a += clamp(wrap(g.to.a - g.a) * (1 - Math.exp(-dt * 22)), -dt * 22, dt * 22); for (const q of ['x', 'y', 'z', 'r']) g[q] += (g.to[q] - g[q]) * k;   // after a gap it runs to catch up instead of hopping
+    }
+  }
+  /** A point of the ring: angle 0 is the side facing whoever looks, however the scene has been turned. */
+  onRing(g, a, y = g.y) { const b = a - this.cam.yaw; return { x: g.x + g.r * Math.sin(b), y, z: g.z + g.r * Math.cos(b) }; }
   lights(on = !this.on) { if (!this.trees.some(t => t.grow > .95)) return false; this.on = on; this.say(on ? 'lights' : 'dark', this.W / 2); return true; }
   clapCheck(a, b, extra = 0) { if (a.closed || b.closed || a.point || b.point || this.time - this.clapped < 1) return; const d = Math.hypot(a.x - b.x, a.y - b.y), k = a.shut === b ? a.closing : b.shut === a ? b.closing : 0; if (d < D.clapNear + extra && k > D.clapSpeed) { this.clapped = this.time; this.lights(); } }
   zooming() { return !!this.pair; }
@@ -126,9 +169,9 @@ export class Decor {
 
   step(dt, surface, balls = []) {
     this.time += dt; const list = [...this.hands.values()];
-    for (const m of list) { if (m.fresh) { m.vx = (m.vx || 0) * .6 + (m.x - m.px) / dt * .4; m.vy = (m.vy || 0) * .6 + (m.y - m.py) / dt * .4; m.px = m.x; m.py = m.y; } const v = Math.hypot(m.vx || 0, m.vy || 0); if (!m.peak || v > m.peak.v || this.time - m.peak.t > .28) m.peak = { v, vx: m.vx || 0, vy: m.vy || 0, t: this.time };      // the fastest it went just now: a throw is over before the open hand is noticed
-      if (m.mode === 'fist') m.charge = Math.min(1, m.charge + dt * 1.6); m.age = (m.age || 0) + dt; const a = m.point || m.stirs ? m.circle.feed(m.x, m.y, dt) : (m.circle.reset(), 0); if (a && m.air) { this.wind(m.circle.x, m.circle.y, a, dt); if (m.held && m.stirs) { m.held = null; m.mode = null; } } }
-    const two = list.filter(m => m.closed && (m.mode === 'hold' || m.mode === 'zoom' || m.mode === 'fist'));                // both hands pinching: hold the whole scene
+    for (const m of list) { if (m.fresh) { m.vx = (m.vx || 0) * .6 + (m.x - m.px) / dt * .4; m.vy = (m.vy || 0) * .6 + (m.y - m.py) / dt * .4; m.px = m.x; m.py = m.y; } gather(m, m.vx || 0, m.vy || 0, this.time);
+      if (m.mode === 'fist') m.charge = Math.min(1, m.charge + dt * 1.6); m.age = (m.age || 0) + dt; const w = m.mouse ? this.mouseWind(m, dt) : m.closed ? null : m.wind; m.wind = null; if (w) this.wind(m.id, w); }
+    const shut = list.filter(m => m.closed && (m.mode === 'hold' || m.mode === 'zoom' || m.mode === 'fist')), two = shut.length === 2 && (shut.some(m => m.mode === 'zoom') || Math.abs(shut[0].age - shut[1].age) < D.both) ? shut : [];      // both hands closing together hold the whole scene; one that already carries something keeps it
     if (two.length === 2) {
       const [a, b] = two, x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, now = [Math.max(60, Math.hypot(a.x - b.x, a.y - b.y)), x, y, Math.atan2((b.y - a.y) * Math.sign(b.x - a.x || 1), Math.abs(b.x - a.x))]; for (const m of two) { m.mode = 'zoom'; m.held = null; this.letGo(m); }
       if (!this.pair) this.pair = { soft: [...now], used: [...now] }; const { soft, used } = this.pair, play = [5, 3, 3, .02];      // a little play, like a loose handle: hands held still leave the scene still
@@ -139,13 +182,16 @@ export class Decor {
     if (list.length >= 2) { const [a, b] = list, d = Math.hypot(a.x - b.x, a.y - b.y); if (a.shut === b) a.closing = Math.max(a.closing * Math.exp(-dt * 5), (a.gap - d) / dt * .5 + a.closing * .5 * Math.exp(-dt * 5)); else { a.shut = b; a.closing = 0; } a.gap = d; this.clapCheck(a, b); }
 
     for (const t of this.trees) {
-      this.ripen(t, dt, x => this.say('grown', x));
-      const k = 1 - Math.exp(-dt * 5); t.grow += (t.to - t.grow) * k; if (t.to === 1 && t.grow > .995) t.grow = 1; t.wrap += (t.toWrap - t.wrap) * k; t.light += ((this.on ? 1 : 0) - t.light) * (1 - Math.exp(-dt * 3)); t.spin += (.09 * t.grow + t.extra) * dt; t.extra *= Math.exp(-dt * 1.1);
+      t.idle += dt; if (t.to < 1 && t.idle > .9) {                                 // left half made: most of one finishes itself from both ends, a small beginning fades away
+        if (t.to > .35) this.raise(t, dt * .5, (t.toLo + t.toHi) / 2, .5, this.cam.project(t.x, 0, t.z).x); else { t.toLo = t.toHi = (t.toLo + t.toHi) / 2; t.to = 0; t.dying = true; }
+      }
+      const k = 1 - Math.exp(-dt * 5); for (const [at, to] of [['lo', 'toLo'], ['hi', 'toHi'], ['wrapLo', 'toWrapLo'], ['wrapHi', 'toWrapHi']]) t[at] += (t[to] - t[at]) * k;
+      t.grow = t.hi - t.lo; if (t.to === 1 && t.grow > .995) { t.lo = 0; t.hi = t.grow = 1; } t.wrap = t.wrapHi - t.wrapLo; t.light += ((this.on ? 1 : 0) - t.light) * (1 - Math.exp(-dt * 3)); t.spin += (.09 * t.grow + t.extra) * dt; t.extra *= Math.exp(-dt * 1.1);
       for (const i of t.items) { const before = i.age; i.age += dt; if (before < .42 && i.age >= .42) this.say('hang', this.cam.project(t.x, 0, t.z).x, { thing: i.thing }); }
       if (!this.on) t.dark = true;                                                // lit again, or every minute while it shines, Santa comes back
       const since = this.time - (t.done ?? -1e9); if (since > (t.dark ? D.show : D.again) && this.time - (this.came ?? -99) > D.show && this.on && t.light > .8 && t.star?.age > .6 && t.toWrap === 1 && t.items.length > D.finale) { t.done = this.came = this.time; t.dark = false; this.say('finale', this.cam.project(t.x, 0, t.z).x); }
     }
-    this.stepGiants(dt); this.trees = this.trees.filter(t => !(t.dying && t.grow < .02));
+    this.stepRings(dt); this.stepGiants(dt); this.trees = this.trees.filter(t => !(t.dying && t.grow < .02));
     tumble(this.front, dt, surface, this.W, (type, x, more) => this.say(type, x, more), balls); for (const i of this.front) if (i.out) i.out += dt / .7; this.front = this.front.filter(i => !(i.buried > 5) && !(i.out >= 1));
   }
   /** A sweeping hand or a rolling ball bumps the things lying in the snow out of its way. */

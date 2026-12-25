@@ -27,6 +27,10 @@ export function glide(o, dt) {
   const w = H.calm + (H.follow - H.calm) * live, on = live * Math.exp(-o.age / H.damp), gx = kx.x + (kx.after(d) - kx.x) * live, gy = ky.x + (ky.after(d) - ky.x) * live;
   o.vx += (w * w * (gx - o.x) + 2 * w * (kx.v * on - o.vx)) * dt; o.vy += (w * w * (gy - o.y) + 2 * w * (ky.v * on - o.vy)) * dt; o.x += o.vx * dt; o.y += o.vy * dt;
 }
+/** A throw is over before the open hand is noticed. So a hand remembers how fast it went (gather, every step), and what it lets go of flies with the fastest it was just now,
+ *  or a little longer ago while it still swings through (flung). A hand that has come to rest puts things down. */
+export function gather(o, vx, vy, t) { const v = Math.hypot(vx, vy); if (!o.peak || v > o.peak.v || t - o.peak.t > .5) o.peak = { v, vx, vy, t }; }
+export function flung(o, vx, vy, t) { const v = Math.hypot(vx, vy), p = o.peak; return p && (t - p.t < .22 || t - p.t < .5 && v > p.v * .18) ? p : { v, vx, vy }; }
 /** Where a closed hand holds a thing: at finger and thumb, but moving with the knuckles. The way from one to the other follows slowly, for a turning wrist,
  *  so fingers that spring open do not fling the thing. o: remembered between calls; null it when the hand has opened. */
 export function hold(o, palm, tip, dt) { const x = tip.x - palm.x, y = tip.y - palm.y; if (!o) return { x, y }; const k = 1 - Math.exp(-dt / .35); o.x += (x - o.x) * k; o.y += (y - o.y) * k; return o; }

@@ -1,21 +1,21 @@
 /** One place on a hand (the knuckles, a fingertip), known from two sources. The flow sees every camera picture and is exact from one to the next, but drifts.
  *  The finder says where it really is, but late, less often, and sometimes wrongly. Each is trusted as far as it has earned: a Kalman filter that measures the finder's noise while it runs.
  *  Places are fractions of the picture; inside, the sums are in thousandths of its height. */
-export const SPOT = { drift: .7, slip: .04, sure: 2.2, gate: 3.4, keep: 40, most: 80 };
+export const SPOT = { drift: .5, slip: .035, blur: 5, sure: 1.6, gate: 3.4, keep: 40, most: 60 };
 const TALL = 1000, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export class Spot {
   constructor(x, y, at) { this.path = [{ at, x, y, P: 9 }]; this.vx = this.vy = 0; this.noise = 9; this.last = null; this.odd = null; this.fix = { x: 0, y: 0 }; }      // fix: all corrections so far. They are not movement, and must not be taken for speed
   get now() { return this.path.at(-1); }
   /** Where it was at a given moment. */
   was(at) { const h = this.path; let i = h.length - 1; while (i > 0 && h[i - 1].at >= at) i--; const b = h[i], a = h[i - 1]; if (!a || at >= b.at) return b; const k = clamp((at - a.at) / (b.at - a.at), 0, 1); return { at, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, P: a.P + (b.P - a.P) * k }; }
+  /** How fast it was going then, from one picture to the next. */
+  pace(at) { const h = this.path; let i = h.length - 1; while (i > 1 && h[i - 1].at >= at) i--; const b = h[i], a = h[i - 1]; if (!a) return [this.vx, this.vy]; const dt = Math.max(.004, b.at - a.at); return [(b.x - a.x) / dt, (b.y - a.y) / dt]; }
   speed(aspect) { return Math.hypot(this.vx * aspect, this.vy); }
-  /** The flow saw it go on from the place it was asked about. */
-  moved(m, aspect) {
-    const l = this.now; if (Math.abs(l.at * 1000 - m.from) > .5) return false; const ox = l.x - m.x, oy = l.y - m.y;      // it may have been corrected since
-    for (const s of m.steps) {
-      const a = this.now, b = { at: s.at / 1000, x: s.x + ox, y: s.y + oy }, dt = Math.max(.004, b.at - a.at), k = Math.min(1, dt * 30), gone = Math.hypot((b.x - a.x) * aspect, b.y - a.y) * TALL; b.P = Math.min(4e4, a.P + SPOT.drift ** 2 + (gone * SPOT.slip * clamp((s.off || 0) / 14, .15, 1.5)) ** 2);
-      this.vx += ((b.x - a.x) / dt - this.vx) * k; this.vy += ((b.y - a.y) / dt - this.vy) * k; this.path.push(b);
-    } if (this.path.length > SPOT.keep) this.path.splice(0, this.path.length - SPOT.keep); return true;
+  /** The flow followed it from where it was at `from` through one or more later pictures. steps: [{at, x, y, off}], how far it had come by then. What was believed about those pictures before is replaced. */
+  went(from, steps, v, aspect) {
+    if (!steps.length) return; const a = this.was(from), old = this.now, first = steps[0].at - 5e-4, n = this.path.findIndex(q => q.at > from + 5e-4 && q.at > first); if (n > 0) this.path.length = n; const b = this.now; let P = b.P, px = b.x - a.x, py = b.y - a.y;
+    for (const s of steps) { const gone = Math.hypot((s.x - px) * aspect, s.y - py) * TALL; P = Math.min(4e4, P + SPOT.drift ** 2 + (s.bad ? SPOT.blur ** 2 : 0) + (gone * SPOT.slip * clamp((s.off || 0) / 10, .3, 2.5)) ** 2); px = s.x; py = s.y; if (s.at > this.now.at + 5e-4) this.path.push({ at: s.at, x: a.x + s.x, y: a.y + s.y, P }); }
+    if (old.at > first) { const w = this.was(old.at); this.fix = { x: this.fix.x + w.x - old.x, y: this.fix.y + w.y - old.y }; } if (v) [this.vx, this.vy] = v; if (this.path.length > SPOT.keep) this.path.splice(0, this.path.length - SPOT.keep);
   }
   /** The finder's word about a moment gone by moves the whole path. rough: how much worse than usual this reading may be. Returns false when it was too odd to believe. */
   read(x, y, at, aspect, rough = 1) {

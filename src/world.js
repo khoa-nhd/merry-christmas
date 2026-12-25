@@ -1,5 +1,5 @@
 import { C } from './config.js';
-import { reading, glide } from './glide.js';
+import { reading, glide, gather, flung } from './glide.js';
 import { Snow } from './snow.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rnd = (a, b) => a + Math.random() * (b - a), ease = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -56,8 +56,8 @@ export class World {
     if (o) {
       if (o.follow && p.at !== o.at) {                                           // a new camera reading: learn how fast the hand is going
         reading(o, p);
-      } else if (o.follow && p.at !== undefined) { reading(o, p); o.closed = !!p.closed; o.idle = !!p.idle; o.hidden = !!p.hidden; return; }
-      o.nx = p.x; o.ny = p.y; o.closed = !!p.closed; o.idle = !!p.idle; o.hidden = !!p.hidden; return; }
+      } else if (o.follow && p.at !== undefined) { reading(o, p); o.closed = !!p.closed; o.idle = !!p.idle; o.hidden = !!p.hidden; o.tip = p.tip; return; }
+      o.nx = p.x; o.ny = p.y; o.closed = !!p.closed; o.idle = !!p.idle; o.hidden = !!p.hidden; o.tip = p.tip; return; }
     this.pointers.set(id, { id, how: p.how ? { ...C.hand, ...p.how } : C.hand, x: p.x, y: p.y, nx: p.x, ny: p.y, vx: 0, vy: 0, dir: 0, follow: p.follow || 0, fix: p.fix, at: p.at, age: 0, rx: 0, ry: 0, closed: !!p.closed, was: false, idle: !!p.idle, hidden: !!p.hidden, held: null, load: 0, spill: 0 });
   }
 
@@ -85,7 +85,7 @@ export class World {
     if (dist > .7) this.lastTouch = this.time;
     if (p.closed && !p.was) this.grab(p);
     if (!p.closed && p.was) this.release(p);
-    p.was = p.closed;
+    if (p.follow) gather(p, p.vx, p.vy, this.time); p.was = p.closed;
     if (p.closed && !p.held && p.x > 0 && p.x < this.W && p.y > this.surface(p.x) - 30 && p.y < C.floor + 45) this.seed(p);
     if (!p.closed && !p.idle) this.sweep(p, dist, dt);
     if (p.load > 0) {                                                            // swept snow settles softly just ahead of the hand
@@ -95,7 +95,7 @@ export class World {
   }
   grab(p) {
     let best = null, bd = B.grabPad, at = 0;
-    for (const b of this.bodies) if (!b.held) b.centers().forEach((c, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y) - c.r; if (d < bd) { bd = d; best = b; at = i; } });
+    for (const b of this.bodies) if (!b.held) b.centers().forEach((c, i) => { const d = Math.min(Math.hypot(p.x - c.x, p.y - c.y), p.tip ? Math.hypot(p.tip.x - c.x, p.tip.y - c.y) - 8 : 1e9) - c.r; if (d < bd) { bd = d; best = b; at = i; } });
     if (!best) return;
     if (best.n > 1 && at === best.n - 1) {                                       // taking the head lifts just the head
       const c = best.top(), ball = best.balls.pop(), b = new Body(c.x, c.y, ball.r); Object.assign(b.base, ball, { off: 0, drop: 0 }); b.cap = best.cap; best.cap = 0; best.stageAge = 0; this.bodies.push(b); best = b;
@@ -109,7 +109,8 @@ export class World {
   }
   hold(p, b) { p.held = b; b.held = p; b.resting = false; b.from = p.y; b.lifted = b.y + b.base.r < this.surface(clamp(b.x, 0, this.W)) - 6; b.gx = b.x - p.x; b.gy = b.y - p.y; if (b.n > 1 || b.base.r > 10) b.level = Math.max(C.snow.min, C.floor - b.y - b.base.r); }
   release(p) {
-    const b = p.held; if (!b) return; p.held = null; b.held = null; b.vx = clamp(b.vx, -B.throwMax, B.throwMax); b.vy = clamp(b.vy, -B.throwMax, B.throwMax);
+    const b = p.held, q = p.follow && b?.lifted ? flung(p, p.vx, p.vy, this.time) : null; if (!b) return; p.held = null; b.held = null; if (q?.v > 900) { b.vx = q.vx; b.vy = q.vy; }      // a camera sees the open hand late: it flies as fast as the hand really went
+    b.vx = clamp(b.vx, -B.throwMax, B.throwMax); b.vy = clamp(b.vy, -B.throwMax, B.throwMax);
     const low = b.y + b.base.r > this.surface(clamp(b.x, 0, this.W)) - 12, speed = Math.hypot(b.vx, b.vy), slow = speed < 900;   // a gentle release puts it down; only a real flick throws
     if (slow && low) b.vx *= .25; else if (speed < 1700 && this.target(b)) { b.vx *= .06; b.vy = Math.max(b.vy, 0); } else if (slow) b.vx *= .5;
   }

@@ -2,9 +2,9 @@ import { STRIDE } from './shapes.js';
 const VS = `#version 300 es
 layout(location=0) in vec3 p; layout(location=1) in vec3 c; layout(location=2) in vec3 m; layout(location=3) in vec3 p2; layout(location=4) in vec3 c2; layout(location=5) in vec3 m2;   // the second three: what this point is turning into
 // m: size, phase, order
-uniform vec4 cam, view, at, look, anim; uniform vec2 spin, size; out vec3 col; uniform float turn;                    // cam: yaw sin/cos, pitch sin/cos  view: cx cy k dist  at: xyz scale  look: grow light time twinkle  anim: scatter fade tilt -
+uniform vec4 cam, view, at, look, anim; uniform vec2 spin, size; out vec3 col; uniform float turn;                    // cam: yaw sin/cos, pitch sin/cos  view: cx cy k dist  at: xyz scale  look: grow light time twinkle  anim: scatter fade tilt from (nothing below that order shows)
 void main(){
-  float on = clamp((look.x*1.12 - m.z)/.12, 0., 1.); on = on*on*(3.-2.*on); float go = clamp(turn*1.6 - m.y*.6, 0., 1.); go = go*go*(3.-2.*go); float fly = sin(go*3.14159);
+  float on = clamp((look.x*1.12 - m.z)/.12, 0., 1.)*clamp((m.z - anim.w*1.12)/.12 + 1., 0., 1.); on = on*on*(3.-2.*on); float go = clamp(turn*1.6 - m.y*.6, 0., 1.); go = go*go*(3.-2.*go); float fly = sin(go*3.14159);
   vec3 q = mix(p, p2, go); { float a = fly*1.1; q.xz = mat2(cos(a), sin(a), -sin(a), cos(a))*q.xz*(1. + fly*.35); q.y += fly*(m2.y - .5)*.5; } float away = 1.-on;
   if (away > 0. || anim.x > 0.) { float a = away*3.2; q.xz = mat2(cos(a), sin(a), -sin(a), cos(a))*q.xz*(1. + away*.9); q.y -= away*.5; vec3 d = fract(sin(vec3(m.y*91.7, m.y*37.3+m.z, m.y*53.1+m.z*3.)*127.1)*43758.5) - .5; q += d*anim.x; }
   q.xy = mat2(cos(anim.z), sin(anim.z), -sin(anim.z), cos(anim.z))*q.xy; q.xz = mat2(spin.y, spin.x, -spin.x, spin.y)*q.xz; q = q*at.w + at.xyz;
@@ -74,8 +74,8 @@ export class Lamp {
   loose(data, n) {
     if (!n) return; const g = this.g; if (!this.wild) { this.wild = this.cloud(data); } g.bindBuffer(g.ARRAY_BUFFER, this.wild.buf); g.bufferData(g.ARRAY_BUFFER, data, g.DYNAMIC_DRAW); this.wild.n = n; this.draw(data);
   }
-  draw(data, { x = 0, y = 0, z = 0, scale = 1, grow = 1, light = 1, spin = 0, scatter = 0, fade = 1, tilt = 0, into = null, turn = 0 } = {}) {
+  draw(data, { x = 0, y = 0, z = 0, scale = 1, grow = 1, from = 0, light = 1, spin = 0, scatter = 0, fade = 1, tilt = 0, into = null, turn = 0 } = {}) {
     if (light * fade <= .004) return; const g = this.g, m = into ? this.pair(data, into) : this.cloud(data), u = this.u; g.bindVertexArray(m.vao);
-    g.uniform4f(u.at, x, y, z, scale); g.uniform4f(u.look, grow, light, this.time, this.k); g.uniform4f(u.anim, scatter, fade, tilt, 0); g.uniform1f(u.turn, into ? turn : 0); g.uniform2f(u.spin, Math.sin(spin), Math.cos(spin)); g.drawArrays(g.POINTS, 0, m.n);
+    g.uniform4f(u.at, x, y, z, scale); g.uniform4f(u.look, grow, light, this.time, this.k); g.uniform4f(u.anim, scatter, fade, tilt, from); g.uniform1f(u.turn, into ? turn : 0); g.uniform2f(u.spin, Math.sin(spin), Math.cos(spin)); g.drawArrays(g.POINTS, 0, m.n);
   }
 }

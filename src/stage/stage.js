@@ -4,6 +4,8 @@ import * as S from './shapes.js';
 import { GIANTS, giant } from './giants.js';
 import { Trail } from './trail.js';
 const TAU = Math.PI * 2, clamp01 = v => Math.max(0, Math.min(1, v)), ease = t => t * t * (3 - 2 * t);
+// the points of each cloud appear in their own order; these turn a height on the tree (0 foot, 1 tip) into it
+const needles = t => t * (1 - S.TREE.low / S.TREE.h) + S.TREE.low / S.TREE.h * clamp01(t / .08), along = t => clamp01((t - .02) / .9);
 
 /** Turns something drawn on a small 2D canvas into points of light, about `wide` units across and centred. */
 function fromDrawing(w, h, paint, { step, wide, color, size, deep = .1, seed = 5 }) {
@@ -37,7 +39,7 @@ function sparks(n, seed, cols) { const r = S.random(seed), v = []; for (let i = 
 export class Stage {
   constructor(canvas) {
     this.lamp = new Lamp(canvas, .38); this.cam = new Camera(); this.pops = []; this.show = null; this.level = 1; this.trail = new Trail(); this.wish = 18; this.star = null;
-    this.shape = { trees: [1, 2, 3].map(S.tree), garland: S.garland(), lights: S.lights(), forest: S.forest(), sky: S.sky(), flurry: S.flurry(), things: S.THINGS.map(S.thing), giants: Object.fromEntries(GIANTS.map(k => [k, giant(k)])), spark: sparks(90, 3, [S.COLOR.gold, S.COLOR.white, S.COLOR.red, S.COLOR.blue]), dust: sparks(160, 8, [S.COLOR.gold, S.COLOR.white]) };
+    this.shape = { trees: [1, 2, 3].map(S.tree), garland: S.garland(), lights: S.lights(), head: S.head(), forest: S.forest(), sky: S.sky(), flurry: S.flurry(), things: S.THINGS.map(S.thing), giants: Object.fromEntries(GIANTS.map(k => [k, giant(k)])), spark: sparks(90, 3, [S.COLOR.gold, S.COLOR.white, S.COLOR.red, S.COLOR.blue]), dust: sparks(160, 8, [S.COLOR.gold, S.COLOR.white]) };
     const small = document.createElement('canvas'); small.width = small.height = 176; this.booth = new Lamp(small); this.booth.k = 176 / 720; this.frames = new Map();
   }
   resize(W, cap) { if (this.lamp.ok) { if (cap) this.lamp.glow = 0; this.lamp.resize(cap); } this.W = W; this.cam.place(W); }
@@ -60,7 +62,8 @@ export class Stage {
     l.draw(s.sky); l.draw(s.forest); { const y = t * .24 % 7; for (const o of [0, 7]) l.draw(s.flurry, { y: o - y, spin: t * .012 }); }
     const order = decor.trees.map(tree => ({ tree, d: cam.project(tree.x, 0, tree.z).depth })).sort((a, b) => a.d - b.d);
     for (const { tree } of order) {
-      const at = { x: tree.x, z: tree.z, spin: tree.spin }, dim = 1 + .25 * this.celebrating; l.draw(s.trees[tree.seed % 3], { ...at, grow: tree.grow, light: dim }); if (tree.wrap > .003) l.draw(s.garland, { ...at, grow: tree.wrap, light: dim }); if (tree.light > .01) l.draw(s.lights, { ...at, grow: tree.grow, light: tree.light * dim });
+      // a small beginning left to die goes out with no last blink
+      const at = { x: tree.x, z: tree.z, spin: tree.spin }, dim = (1 + .25 * this.celebrating) * (tree.dying ? clamp01(tree.grow / .15) : 1); l.draw(s.trees[tree.seed % 3], { ...at, from: needles(tree.lo), grow: needles(tree.hi), light: dim }); if (tree.wrap > .003) l.draw(s.garland, { ...at, from: along(tree.wrapLo), grow: along(tree.wrapHi), light: dim }); if (tree.light > .01) l.draw(s.lights, { ...at, from: tree.lo, grow: tree.hi, light: tree.light * dim });
       for (const i of tree.items) { if (i.age < 0) continue; const p = decor.where(tree, i), star = i.thing === S.STAR, fly = i.age < .5; l.draw(s.things[i.thing.id], { ...p, scale: i.thing.size * (fly ? .85 + .15 * i.age / .5 : 1), spin: star ? cam.yaw + Math.sin(t * .7) * .35 : tree.spin + i.face + (i.thing.kind === 'gift' ? 0 : Math.sin(t * 1.1 + i.spin * 9) * .25), light: star ? 1.1 + tree.light * .5 : i.thing.kind === 'gift' ? 1.1 : 1.25 }); }
     }
     for (const b of decor.giants) {                                              // the big shapes, each gently swaying where it was put
@@ -71,6 +74,9 @@ export class Stage {
       else if (m.vee > .05 && !m.veed) l.draw(s.spark, { ...cam.unproject(m.x, m.y, 2), scale: (.5 - .35 * m.vee / .45) / cam.zoom, spin: t * 4, light: .4 + m.vee * 2 });
       else if (m.circle.on && m.air) l.draw(s.spark, { ...cam.unproject(m.x, m.y, 2), scale: .2 / cam.zoom, spin: t * 6, light: .9 });
     }
+    for (const g of decor.rings.values()) {                                      // the head of the string: big and bright in front, small and dim behind
+      const front = (1 + Math.cos(g.a)) / 2; l.draw(s.head, { ...decor.onRing(g, g.a), scale: .62 + .5 * front, light: g.light * (.8 + .5 * front) * (1 + .1 * Math.sin(t * 11)), spin: t * 3 });
+    }
     this.sparks(decor, dt, t); l.loose(this.trail.data, this.trail.step(dt));
     for (const p of this.pops) { p.age += dt; const u = p.age / .9; l.draw(s.spark, { ...cam.unproject(p.x, p.y, 2), scale: p.size * (.2 + 1.3 * Math.sqrt(u)) / cam.zoom, spin: u, light: (1 - u) ** 2 * 1.2, scatter: u }); } this.pops = this.pops.filter(p => p.age < .9);
     if (this.show) this.party(dt, t); l.end();
@@ -79,10 +85,15 @@ export class Stage {
   sparks(decor, dt, t) {
     const T = this.trail, cam = this.cam, r = Math.random, K = S.COLOR, near = (x, y) => cam.unproject(x + (r() - .5) * 7, y + (r() - .5) * 7, 1.6), z = 1 / cam.zoom, drift = (m, k) => ({ vx: (m.vx || 0) * .0012 * k + (r() - .5) * .3, vy: -(m.vy || 0) * .0012 * k + (r() - .5) * .3 });
     for (const [id, m] of decor.hands) {
-      const v = Math.hypot(m.vx || 0, m.vy || 0); if (!m.air && !m.carry) { T.owed.delete(id); continue; } const cols = m.carry ? [K.gold, K.white, K.pink] : m.point ? [K.gold, K.gold, K.white] : [K.silver, K.white, K.blue], thin = m.mouse && !m.carry && !m.circle.on && !m.closed;
+      const v = Math.hypot(m.vx || 0, m.vy || 0); if (!m.air && !m.carry || decor.rings.has(id)) { T.owed.delete(id); continue; } const cols = m.carry ? [K.gold, K.white, K.pink] : m.point ? [K.gold, K.gold, K.white] : [K.silver, K.white, K.blue], thin = m.mouse && !m.carry && !m.circle.on && !m.closed;
       T.stroke(id, m.x, m.y, thin ? 26 : m.point || m.carry ? 6 : 15, (x, y) => { if (v > 60) T.add(near(x, y), cols[r() * 3 | 0], { size: (thin ? .030 : .034 + .045 * r() ** 3) * z, life: thin ? .5 : .5 + r() * .8, ...drift(m, 1) }); });
     }
     T.forget(id => decor.hands.has(id));
+    for (const g of decor.rings.values()) {                                      // the tail stays where the head has been, lying round the axis
+      const da = g.a - g.pa, dy = g.y - g.py, n = Math.min(30, Math.ceil(Math.abs(da) / .05 + Math.abs(dy) / .05)); if (g.light < .05 || Math.abs(da) < .004 && Math.abs(dy) < .004) continue;
+      for (let i = 1; i <= n; i++) { const a = g.pa + da * i / n, front = (1 + Math.cos(a)) / 2, p = decor.onRing(g, a, g.py + dy * i / n), loose = r() < .12; p.x += (r() - .5) * (loose ? .12 : .025); p.y += (r() - .5) * (loose ? .12 : .025);
+        T.add(p, loose || r() < .2 ? K.white : K.gold, { size: (.035 + .06 * front) * (.7 + r() * .6), life: .95 + r() * (loose ? .9 : .5), vy: .08 + (loose ? (r() - .5) * .3 : 0), glow: g.light * (.5 + .6 * front) }); }
+    }
     for (const b of decor.giants) if (b.was && r() < dt * 40) { const a = r() * TAU; T.add({ x: b.at.x + Math.cos(a) * b.size * .7, y: b.at.y + Math.sin(a) * b.size * .7, z: b.at.z }, K.white, { size: .05, life: .8, vx: Math.cos(a) * .8, vy: Math.sin(a) * .8 }); }
     if (!this.star && (this.wish -= dt) < 0) { const left = r() < .5; this.star = { x: this.W * (left ? .05 + r() * .3 : .65 + r() * .3), y: 40 + r() * 90, vx: (left ? 1 : -1) * (620 + r() * 260), vy: 150 + r() * 90, t: 0 }; this.wish = 24 + r() * 26; }
     const s = this.star; if (s) { s.t += dt; s.x += s.vx * dt; s.y += s.vy * dt; for (let i = 0; i < 5; i++) { const u = r() * dt; T.add(cam.unproject(s.x - s.vx * u, s.y - s.vy * u, -2), r() < .3 ? K.blue : K.white, { size: (.028 + .03 * r()) * z, life: .25 + r() * .6 }); } if (s.t > .75) this.star = null; }

@@ -41,7 +41,7 @@ export class Renderer {
     for (const d of w.debris) this.clump(d);
     for (const b of w.bodies) if (b.held) this.body(b, w);
     if (this.decor) for (const m of this.decor.hands.values()) if (m.held) this.picture(m.held, m.x - w.margin, m.y, Math.max(-.5, Math.min(.5, (m.vx || 0) * .0006)), 4 + Math.round(Math.sin(w.time * 2) * 3), 1.1);
-    if (!this.shy) for (const p of w.pointers.values()) this.hand(p);
+    if (!this.shy) { for (const p of w.pointers.values()) this.hand(p); for (const m of this.marks || []) this.mark(m, w); }
   }
   /** A low bank of snow between the trees and us: their feet stand behind it. Same paper, a little darker because it is further away. */
   hill(w, { zoom, yaw }) {
@@ -157,5 +157,18 @@ export class Renderer {
     };
     g.strokeStyle = '#1b1b1b'; g.lineWidth = 7.4; path(); g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 4.4; path(); g.stroke();
     g.fillStyle = '#fff'; g.fillRect(-4, 0, 8.5, 8); g.restore();
+  }
+  /** The same hand, seen through: drawn whole on its own first, so its parts do not show through each other. */
+  faint(p) { const c = this.veil ||= Object.assign(document.createElement('canvas'), { width: 96, height: 96 }), g = this.g, own = c.getContext('2d'); own.setTransform(1, 0, 0, 1, 0, 0); own.clearRect(0, 0, 96, 96); own.setTransform(2, 0, 0, 2, 48, 48); this.g = own; this.hand({ x: 0, y: 0, closed: p.closed }); this.g = g; g.globalAlpha = .32; g.drawImage(c, p.x - 24, p.y - 24, 48, 48); g.globalAlpha = 1; }
+  /** A camera hand, drawn where it acts and in the shape the computer sees: open hand, fist, one finger, two, finger and thumb, or winding round. A lost hand waits as a faint ghost. */
+  mark(m, w) {
+    const g = this.g, TURN = Math.PI * 2; if (m.kind === 'open' || m.kind === 'fist') { const at = { x: m.x - w.margin, y: m.y, closed: m.kind === 'fist' }; if (m.ghost) this.faint(at); else this.hand(at); }
+    g.save(); g.translate(m.x - w.margin, m.y); g.globalAlpha = m.ghost ? .3 : m.faint ?? 1; g.lineCap = 'round'; const both = (draw, wide = 2.2, ink = '#fff') => { g.lineWidth = wide + 2.4; g.strokeStyle = 'rgba(24,24,24,.75)'; draw(); g.stroke(); g.lineWidth = wide; g.strokeStyle = ink; draw(); g.stroke(); }, dot = r => { g.beginPath(); g.arc(0, 0, r + 1.2, 0, TURN); g.fillStyle = 'rgba(24,24,24,.75)'; g.fill(); g.beginPath(); g.arc(0, 0, r, 0, TURN); g.fillStyle = '#fff'; g.fill(); };
+    const fill = (v, r) => { if (v > .02) both(() => { g.beginPath(); g.arc(0, 0, r, -TURN / 4, -TURN / 4 + TURN * Math.min(1, v)); }, 2.6, '#f2d48a'); };
+    if (m.kind === 'fist') fill(m.fill, 19); else if (m.kind === 'pen') both(() => { g.beginPath(); g.arc(0, 0, 7.2, 0, TURN); }); else if (m.kind === 'point') { g.setLineDash([3.2, 5.6]); both(() => { g.beginPath(); g.arc(0, 0, 9, 0, TURN); }, 2); g.setLineDash([]); dot(2.4); }
+    else if (m.kind === 'two') { both(() => { g.beginPath(); g.moveTo(-1, 9); g.lineTo(-6, -7); g.moveTo(1, 9); g.lineTo(6, -7); }, 3.4); fill(m.fill, 17); }
+    else if (m.kind === 'pinch') { const r = 5 + 13 * (1 - m.shut); if (m.shut >= 1) { dot(4.6); both(() => { g.beginPath(); g.arc(0, 0, 10.5, 0, TURN); }, 1.6); } else both(() => { for (const a of [0, TURN / 2]) { g.moveTo(r * Math.cos(a - 1), r * Math.sin(a - 1)); g.beginPath(); g.arc(0, 0, r, a - 1, a + 1); g.stroke(); } g.beginPath(); }, 2); }
+    else if (m.kind === 'wind') { both(() => { g.beginPath(); g.ellipse(0, 0, 21, 7.5, 0, .35, TURN - .55); g.moveTo(14.500, 2.500); g.lineTo(19.700, 2.700); g.lineTo(21, -2.600); }, 2.2, '#f2d48a'); }
+    g.restore(); g.globalAlpha = 1;
   }
 }

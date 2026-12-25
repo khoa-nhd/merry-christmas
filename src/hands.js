@@ -15,6 +15,11 @@ export function faceCut(m, W, H, tries = 0) {
   return { x: clamp((m.x === null ? at : m.x) * W - side / 2, W - side), y: clamp((m.x === null ? .5 : m.y - m.tall * .2) * H - side / 2, H - side), side: Math.floor(side) };
 }
 
+/** Where the scout looks next. In the whole picture a player's hand is too small to be found again and again, so it goes through squares: left, right, middle, and beside a known hand first where that one is not. A second hand mostly comes up on the other side. */
+export function searchCut(n, known, W, H) {
+  const side = Math.min(W, Math.round(H * .88)), at = [.5, .25, .75], order = known.length === 1 ? (known[0].x < .5 ? [.75, .5, .75, .25] : [.25, .5, .25, .75]) : at, x = order[n % order.length]; return { x: Math.round(Math.max(0, Math.min(W - side, x * W - side / 2))), y: 0, w: side, h: side };
+}
+
 export class HandCamera {
   constructor(video, onHands, onFace = () => {}) { this.video = video; this.onFace = onFace; this.mouth = new Mouth(); this.onHands = onHands; this.tracks = new HandTracks(); this.ms = 0; this.count = { cam: 0, reads: 0, lag: 0 }; this.health = null; this.light = false; }
   async start() {
@@ -47,11 +52,11 @@ export class HandCamera {
           if (data.error) return fail(data.error); if (data.ready) { man.ready = true; return start(); } if (data.warn) console.warn(data.warn);
           const at = data.at / 1000, T = this.tracks; if (name === 'scout') crew.scout.busy = false; else crew.done(i, data.ms); if (!this.stream) return;
           const list = name === 'scout' ? T.update(data.hands, this.aspect, at, data.deep, false) : T.follow(data.id, data.hands[0] || null, this.aspect, at, data.deep[0]);
-          if (name !== 'scout') { this.ms += (data.ms - this.ms) * .2; this.count.reads++; this.count.lag += performance.now() - data.at; } this.onHands(list); this.look();
+          if (name !== 'scout') { this.ms += (data.ms - this.ms) * .2; this.count.reads++; this.count.lag += performance.now() - data.at; } for (const seed of T.seeds()) this.flow?.postMessage({ seed, page: performance.now() }); this.onHands(list); this.look();
         };
       };
       const f = this.flow = new Worker(new URL('./flow-worker.js', import.meta.url), { type: 'module', name: 'flow' }); this.flowBusy = false; f.onerror = e => { console.warn('flow', e.message); this.flow = null; };      // without it the finders do it alone
-      f.onmessage = ({ data }) => { if (data.pic) return this.arrive(data.pic, data.at); if (data.lost) { console.warn('camera stream', data.lost); return this.indirect(); } this.flowBusy = false; if (data.warn) console.warn('flow', data.warn); if (!this.stream) return; this.flowMs = (this.flowMs || data.ms) * .9 + data.ms * .1; this.flowKind = data.kind; this.onHands(this.tracks.moved(data.moves, data.at / 1000)); if (this.flowed !== this.frame) this.follow(); };
+      f.onmessage = ({ data }) => { if (data.pic) return this.arrive(data.pic, data.at); if (data.lost) { console.warn('camera stream', data.lost); return this.indirect(); } if (!data.seed) this.flowBusy = false; if (data.warn) console.warn('flow', data.warn); if (!this.stream || !data.at) return; if (!data.seed) { this.flowMs = (this.flowMs || data.ms) * .9 + data.ms * .1; this.flowKind = data.kind; } this.onHands(this.tracks.went(data.hands, data.at / 1000)); if (!this.straight && this.flowed !== this.frame) this.follow(); };
       hire(0, 'track', crew.men[0]); hire(1, 'track', crew.men[1]); hire(2, 'scout', crew.scout);
     });
   }
@@ -62,13 +67,13 @@ export class HandCamera {
   }
   indirect() { if (!this.straight || !this.stream) return; this.straight = false; this.pic?.close(); this.pic = null; this.flowBusy = false; this.loop(); }
   arrive(pic, at) { if (!this.straight || !this.stream) return pic.close(); this.pic?.close(); this.pic = pic; this.frameAt = at; this.frame++; this.count.cam++; this.follow(); this.look(); if (!document.hidden) this.lookFace(this.video); }
-  /** Every picture goes past the flow, hand or no hand, so it knows the last half second when one turns up. */
-  follow() { if (!this.flow || this.flowBusy || !this.video.videoWidth || document.hidden) return; this.flowBusy = true; this.flowed = this.frame; const at = this.frameAt; if (this.straight) return this.flow.postMessage({ points: this.tracks.points(), page: performance.now() }); try { const image = new VideoFrame(this.video, { timestamp: at * 1000 }); this.flow.postMessage({ image, at, points: this.tracks.points() }, [image]); } catch (e) { this.flowBusy = false; this.flow = null; } }
+  /** Every picture goes past the flow, hand or no hand, so it knows the last half second when one turns up. When it reads the camera itself it needs no help. */
+  follow() { if (!this.flow || this.straight || this.flowBusy || !this.video.videoWidth || document.hidden) return; this.flowBusy = true; this.flowed = this.frame; const at = this.frameAt; try { const image = new VideoFrame(this.video, { timestamp: at * 1000 }); this.flow.postMessage({ image, at }, [image]); } catch (e) { this.flowBusy = false; this.flow = null; } }
   /** Give the newest picture to whoever has nothing to do. */
   look() {
     const v = this.video, W = v.videoWidth, H = v.videoHeight, { crew, tracks: T } = this; if (!this.stream || !W || document.hidden || !this.frame) return; this.aspect = W / H; const at = this.frameAt;
     for (const { man, id } of crew.jobs(T.tracks.map(t => t.id), this.frame, performance.now(), !this.flow ? 0 : T.tracks.length > 1 || this.light ? 42 : 30)) { const c = T.cut(id, at / 1000, this.aspect), side = c.side * H; this.give(man, { x: c.x * H - side / 2, y: c.y * H - side / 2, w: side, h: side, to: 288 }, at, id, () => { crew.men[man].busy = false; }); }
-    if (crew.search(performance.now(), T.tracks.length, T.tracks.some(t => t.miss))) this.give(2, { x: 0, y: 0, w: W, h: H, to: 512 }, at, null, () => { crew.scout.busy = false; });
+    if (crew.search(performance.now(), T.tracks.length, T.tracks.some(t => t.miss > 1))) this.give(2, { ...searchCut(this.searched = (this.searched || 0) + 1, T.tracks.map(t => t.palm.now), W, H), to: 320 }, at, null, () => { crew.scout.busy = false; });
   }
   async give(i, cut, at, id, failed) {
     const v = this.video; cut = { ...cut, x: Math.round(cut.x), y: Math.round(cut.y), w: Math.round(cut.w), h: Math.round(cut.h), W: v.videoWidth, H: v.videoHeight };

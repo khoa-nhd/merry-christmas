@@ -3,12 +3,13 @@ import { World } from './world.js';
 import { hold, reading, glide, glider } from './glide.js';
 import { Renderer } from './render.js';
 import { bindPointer } from './pointer.js';
+import { Winder } from './wind.js';
 import { HandCamera, videoBox } from './hands.js';
 import { Sound } from './audio.js';
 import { Glass } from './glass.js';
 import { GlassView } from './render-glass.js';
 import { Stage } from './stage/stage.js';
-import { Decor } from './stage/decor.js';
+import { Decor, D } from './stage/decor.js';
 import { compose } from './photo.js';
 
 const $ = id => document.getElementById(id), canvas = $('scene'), video = $('cam'), sound = new Sound(), view = new Renderer(canvas);
@@ -18,8 +19,8 @@ const glass = new Glass(view.W), pane = new GlassView($('glass')); pane.resize(v
 
 // ---------- the scene behind the snow ----------
 const stage = new Stage($('back')), decor = new Decor(stage.cam, view.W), skyHands = new Map(); stage.resize(view.W); view.decor = decor; view.pictures = (t, n) => stage.picture(t, n);
-/** Free air: no snow, no ball or snowman and no mist there, so the hand is for the trees. */
-const freeAir = (x, y) => { const wx = x - world.margin; return y < world.surface(wx) - 26 && !glass.near(x, y) && !world.bodies.some(b => b.centers().some(c => Math.hypot(wx - c.x, y - c.y) < c.r + 24)); };
+/** Open air: no snow, no ball or snowman there, so the hand is for the trees. Free air: no mist to write on either. */
+const openAir = (x, y) => { const wx = x - world.margin; return y < world.surface(wx) - 26 && !world.bodies.some(b => b.centers().some(c => Math.hypot(wx - c.x, y - c.y) < c.r + 24)); }, freeAir = (x, y) => openAir(x, y) && !glass.near(x, y);
 const thingAt = (x, y) => !!decor.giantAt(x, y) && freeAir(x, y) || decor.front.some(i => Math.hypot(i.x - x, i.y - y) < i.r * .9 && y < world.surface(x - world.margin) + 4);
 bindPointer(canvas, world, toWorld, glass, {
   set: (id, closed) => skyHands.set(id, { ...skyHands.get(id), mouse: true, closed }), leave: id => { skyHands.delete(id); decor.leave(id); }, thing: thingAt,
@@ -30,37 +31,50 @@ const onTitle = e => { const r = $('title').getBoundingClientRect(); return !doc
 canvas.addEventListener('click', e => { if (onTitle(e)) decor.santa(); }); canvas.addEventListener('pointermove', e => { canvas.style.cursor = e.pointerType === 'mouse' && onTitle(e) ? 'pointer' : ''; });
 /** Every frame: tell the scene where each hand is, in screen units. */
 function feedSky(dt) {
+  const now = performance.now() / 1000;
   for (const [id, h] of skyHands) {
     const p = world.pointers.get(id); if (!p) { skyHands.delete(id); decor.leave(id); continue; } let x = p.x + world.margin, y = p.y;
     if (h.mouse) { decor.hand(id, { x, y, closed: h.closed, mouse: true, fist: false, point: true, air: h.closed || freeAir(x, y) }); continue; }
-    const ring = rings.get(id); if (ring && (h.closed && !h.fist || h.hold)) { h.off = hold(h.off, { x, y }, ring, dt); x += h.off.x; y += h.off.y; } else { h.off = null; if (ring && (h.point || h.two)) { x = ring.x; y = ring.y; } }      // it acts with the fingertips; an open hand or a fist with the palm
-    decor.hand(id, { x, y, closed: h.grip === 'air', fist: h.fist, point: h.point, two: h.two, palm: h.palm, air: h.grip === 'air' || freeAir(x, y) && !glass.near(x, y) }); h.hold = false;
+    const ring = rings.get(id), wind = winders.get(id)?.take(now) || null; h.winds = wind ? now : h.winds; const turning = now - (h.winds ?? -9) < .35;
+    if (ring && (h.closed && !h.fist || h.hold)) { h.off = hold(h.off, { x, y }, ring, dt); x += h.off.x; y += h.off.y; } else { h.off = null; if (ring && (h.point || h.two) && !turning) { x = ring.x; y = ring.y; } }      // it acts with the fingertips; an open hand, a fist and a winding hand with the palm
+    decor.hand(id, { x, y, closed: h.grip === 'air', fist: h.fist, point: h.point, two: h.two && !turning, palm: h.palm && !turning, air: h.grip === 'air' || openAir(x, y), wind }); h.hold = false; h.x = x; h.y = y;
   }
 }
+/** What each hand is doing, drawn where it acts, so nobody has to guess what the computer sees. */
+function marks() {
+  const now = performance.now() / 1000, out = []; for (const h of hands) {
+    const p = world.pointers.get(h.id), s = skyHands.get(h.id), r = rings.get(h.id), m = decor.hands.get(h.id); if (!p || !s || !r) continue; const x = p.x + world.margin, y = p.y, ghost = h.ghost, turning = now - (s.winds ?? -9) < .35;
+    if (turning) { out.push({ kind: 'wind', x, y, ghost }); continue; } if (h.closed) { if (h.fist) out.push({ kind: 'fist', x: s.grip === 'air' ? s.x : x, y: s.grip === 'air' ? s.y : y, ghost, fill: m?.mode === 'fist' ? m.charge / D.ready : 0 }); else out.push({ kind: 'pinch', x: s.x ?? r.x, y: s.y ?? r.y, ghost, shut: 1 }); continue; }
+    if (h.point) out.push({ kind: r.pen && glass.near(r.x, r.y) ? 'pen' : 'point', x: r.x, y: r.y, ghost }); else if (h.two) out.push({ kind: 'two', x: r.x, y: r.y, ghost, fill: m && !m.veed ? Math.min(1, (m.vee || 0) / D.hold) : 0 });
+    else { out.push({ kind: 'open', x, y, ghost }); const near = Math.max(0, Math.min(1, (.95 - (h.gap ?? 1)) / .6)); if (near > .05 && !ghost) out.push({ kind: 'pinch', x: r.x, y: r.y, shut: near * .85, faint: near }); }      // finger and thumb coming together: a ring that closes with them, where they will take hold
+  } return out;
+}
 
-const wrote = new Map(), rings = new Map();                                                        // where the fingertips of each hand are; a writing one shows a small circle
+const wrote = new Map(), winders = new Map(), rings = new Map();                                                        // where the fingertips of each hand are; a writing one shows a small circle
 let box = null, hands = [], faceReady = false, space = false, mouse = { x: innerWidth / 2, y: innerHeight * .4 };
 const placeVideo = () => { if (!video.videoWidth) return; box = videoBox(video.videoWidth, video.videoHeight, innerWidth, innerHeight); for (const k of ['left', 'top']) video.style[k] = box[k] + 'px'; video.style.width = box.w + 'px'; video.style.height = box.h + 'px'; };
 const showHands = list => {
-  if (!box) return; for (const h of hands) if (!list.some(n => n.id === h.id)) { skyHands.delete(h.id); decor.leave(h.id); world.setPointer(h.id, null); glass.handGone(h.id); rings.delete(h.id); }
+  if (!box) return; for (const h of hands) if (!list.some(n => n.id === h.id)) { skyHands.delete(h.id); decor.leave(h.id); world.setPointer(h.id, null); glass.handGone(h.id); rings.delete(h.id); winders.delete(h.id); }
   const spot = q => toWorld(box.left + (1 - q.x) * box.w, box.top + q.y * box.h);
   const now = performance.now() / 1000, k = C.H / innerHeight, moved = f => f && ({ x: -f.x * box.w * k, y: f.y * box.h * k });
   for (const h of list) {
     const late = now - h.at + .012;                                              // the picture was already this old when the answer came
-    const tip = spot(h.tip), pen = h.point && !h.closed && tip.y < world.surface(tip.x) - 10; h.pen = pen ? { x: tip.x + world.margin, y: tip.y } : null;     // one finger over the glass writes; down in the snow it is a hand like any other
-    if (!pen) glass.pen(h.id, null); if (pen) wrote.set(h.id, now); h.wipes = h.palm && now - (wrote.get(h.id) ?? -9) > .5;      // straight after writing, a hand must be clearly open for a while before it wipes
+    const at = spot(h), s = skyHands.get(h.id) || {}, sx = at.x + world.margin; let w = winders.get(h.id); if (!w) winders.set(h.id, w = new Winder());
+    w.shut = h.closed ? w.shut ?? h.at : null; if (w.shut !== null && h.at - w.shut > .3) w.reset(); else { w.add(h.at, sx, at.y, h.grown, glass.near(sx, at.y)); if (w.sized !== h.seen) { w.sized = h.seen; w.size(h.seen, h.near); } } const turning = w.on;      // any hand but a closed one can wind
+    const tip = spot(h.tip), pen = h.point && !h.closed && !h.ghost && !turning && tip.y < world.surface(tip.x) - 10; h.pen = pen ? { x: tip.x + world.margin, y: tip.y } : null;     // one finger over the glass writes; down in the snow it is a hand like any other
+    if (!pen) glass.pen(h.id, null); if (pen) wrote.set(h.id, now); h.wipes = h.palm && !turning && !h.ghost && now - (wrote.get(h.id) ?? -9) > .5;      // straight after writing, a hand must be clearly open for a while before it wipes
     { let o = rings.get(h.id); const r = spot(h.rawTip), q = { x: r.x + world.margin, y: r.y, at: h.at, late, fix: moved(h.fixTip) }; if (!o) rings.set(h.id, o = glider(q, camera.flow ? C.pen : null)); else reading(o, q); o.pen = !!pen; }
 
     // a hand that closes in the free air belongs to the trees until it opens; a fist lowered into the snow turns back to rolling
-    const at = spot(h), s = skyHands.get(h.id) || {}, sx = at.x + world.margin, tipAt = spot(h.rawTip); if (h.closed && !s.closed) { s.grip = world.pointers.get(h.id)?.held || !(freeAir(sx, at.y) || thingAt(tipAt.x + world.margin, tipAt.y)) ? 'snow' : 'air'; }
+    const tx = tip.x + world.margin; if (h.closed && !s.closed) { s.grip = world.pointers.get(h.id)?.held || !(openAir(sx, at.y) && openAir(tx, tip.y) || thingAt(tx, tip.y) || thingAt(sx, at.y)) ? 'snow' : 'air'; }
     if (!h.closed) { s.hold = s.grip === 'air' && s.closed && !s.fist; s.grip = null; } else if (s.grip === 'air' && h.fist && at.y > world.surface(at.x) - 12) { s.grip = 'snow'; decor.cancel(h.id); }
     s.closed = h.closed; s.fist = h.fist; s.point = h.point && !h.closed; s.two = h.two; s.palm = h.palm; skyHands.set(h.id, s); const up = s.grip === 'air';
-    world.setPointer(h.id, { ...spot({ x: h.rawX, y: h.rawY }), fix: moved(h.fix), idle: pen || up, hidden: pen || up && !h.fist, closed: h.closed && !up, at: h.at, late, follow: C.hand.follow, how: camera.flow ? C.sure : null });
+    world.setPointer(h.id, { ...spot({ x: h.rawX, y: h.rawY }), fix: moved(h.fix), idle: pen || up || turning || h.ghost, hidden: true, tip, closed: h.closed && !up, at: h.at, late, follow: C.hand.follow, how: camera.flow ? C.sure : null });
   }
   hands = list;
 };
 const camera = new HandCamera(video, showHands, () => { faceReady = true; }), say = t => { const h = $('hint'); h.textContent = t; h.classList.remove('quiet'); clearTimeout(say.t); say.t = setTimeout(() => h.classList.add('quiet'), 16000); };
-const HINT = { mouse: 'Press on the snow and drag to roll a ball. Stack two for a snowman. Move across to sweep.', hands: 'Close your hand on the snow to roll and carry snow. Open it to sweep. Stack two for a snowman.', breath: 'Open your mouth wide and breathe on the glass.', space: 'Hold Space to breathe on the glass.', dark: 'Your camera is running slowly. More light in the room makes your hands smoother.', write: 'Write with one finger. Swipe sideways to wipe it clean.', tree: 'Point one finger and draw circles in the air to grow a tree.', treeMouse: 'Draw circles in the air with the mouse to grow a tree.', wrap: 'Circle the tree again to wrap it in gold.', hang: 'Pinch in the air to pick an ornament. Let go on the tree to hang it.', hangMouse: 'Press and hold in the air to pick an ornament. Let go on the tree.', top: 'Pinch near the top for the star, near the foot for a gift.', fist: 'Make a fist by the tree, then open it to throw a handful on.', clap: 'Clap your hands to switch on the lights.', santa: 'Raise both open hands high and hold still to call Santa.', santaMouse: 'Click "Merry Christmas" to call Santa.', clapMouse: 'Double-click the tree to switch on the lights.', zoom: 'Pinch with both hands, then pull apart to come closer or move them to look around.', zoomMouse: 'Scroll to come closer. Drag with the right button to look around.', draw: 'Hold and drag to write. Swipe sideways to wipe it clean.' };
+const HINT = { mouse: 'Press on the snow and drag to roll a ball. Stack two for a snowman. Move across to sweep.', hands: 'Close your hand on the snow to roll and carry snow. Open it to sweep. Stack two for a snowman.', breath: 'Open your mouth wide and breathe on the glass.', space: 'Hold Space to breathe on the glass.', dark: 'Your camera is running slowly. More light in the room makes your hands smoother.', write: 'Write with one finger. Swipe sideways to wipe it clean.', tree: 'Wind your hand round and round, like round a tree trunk, moving up. A tree grows where your hand goes.', treeMouse: 'Draw circles in the air with the mouse to grow a tree.', wrap: 'Keep winding round the tree, down and up, to wrap it in lights.', hang: 'Pinch in the air to pick an ornament. Let go on the tree to hang it.', hangMouse: 'Press and hold in the air to pick an ornament. Let go on the tree.', top: 'Pinch near the top for the star, near the foot for a gift.', fist: 'Make a fist by the tree, then open it to throw a handful on.', clap: 'Clap your hands to switch on the lights.', santa: 'Raise both open hands high and hold still to call Santa.', santaMouse: 'Click "Merry Christmas" to call Santa.', clapMouse: 'Double-click the tree to switch on the lights.', zoom: 'Pinch with both hands, then pull apart to come closer or move them to look around.', zoomMouse: 'Scroll to come closer. Drag with the right button to look around.', draw: 'Hold and drag to write. Swipe sideways to wipe it clean.' };
 
 Object.assign(HINT, { shape: 'Hold up two fingers in the air for something new. Do it over a shape to change it.', shapeMouse: 'Draw circles in the empty air for something new. Double-click a shape to change it.' });
 
@@ -163,7 +177,7 @@ function frame(now) {
   const spent = acc; while (acc >= DT) { world.step(DT); acc -= DT; }
   const dt = spent - acc; if (dt > 0) { feedSky(dt); decor.step(dt, x => world.surface(x - world.margin), world.bodies.flatMap(b => b.centers().map(c => ({ x: c.x + world.margin, y: c.y, r: c.r, vx: b.vx, vy: b.held || !b.resting ? b.vy : 0, body: b })))); if (decor.zooming()) seen.zoom = true; sceneEvents(); teach(world.time); for (const [id, o] of rings) for (let i = 0; i < 2; i++) { glide(o, dt / 2); if (o.pen) glass.pen(id, { x: o.x, y: o.y }, dt / 2); } breathe(dt); for (const p of world.pointers.values()) if (!p.closed && !p.idle && (!p.follow || hands.find(h => h.id === p.id)?.wipes)) glass.hand(p.id, p.x + world.margin, p.y, p.vx, p.vy, C.glass.palm, p.follow ? C.glass.swipe : C.glass.swipe * 2.6); glass.step(dt); }
   for (const e of world.events) sound.play(e); world.events.length = 0; sound.update(world.rolling, world.sweeping, breathing, glass.rub);
-  keepUp(now); view.lean = stage.cam; stage.lamp.solid = !!snap; stage.draw(decor, dt, world.time); view.draw(world); pane.draw(glass, behind, now, view.shy ? [] : [...rings.values()].filter(o => o.pen)); if (snap) { snap(compose({ video, box, back: $('back'), scene: canvas, glass: $('glass'), live: !!camera.stream })); snap = null; } const ms = performance.now() - t; stats.frames++; stats.work += ms; stats.worst = Math.max(stats.worst, ms); requestAnimationFrame(frame);
+  keepUp(now); view.lean = stage.cam; view.marks = view.shy ? [] : marks(); stage.lamp.solid = !!snap; stage.draw(decor, dt, world.time); view.draw(world); pane.draw(glass, behind, now, []); if (snap) { snap(compose({ video, box, back: $('back'), scene: canvas, glass: $('glass'), live: !!camera.stream })); snap = null; } const ms = performance.now() - t; stats.frames++; stats.work += ms; stats.worst = Math.max(stats.worst, ms); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-if (new URLSearchParams(location.search).has('debug')) window.__app = { stage, decor, glass, pane, world, view, camera, sound, stats, C };
+if (new URLSearchParams(location.search).has('debug')) window.__app = { stage, decor, glass, pane, world, view, camera, sound, stats, C, rings, winders, marks };
