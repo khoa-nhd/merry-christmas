@@ -60,7 +60,7 @@ export class HandCamera {
   /** Give the newest picture to whoever has nothing to do. */
   look() {
     const v = this.video, W = v.videoWidth, H = v.videoHeight, { crew, tracks: T } = this; if (!this.stream || !W || document.hidden || !this.frame) return; this.aspect = W / H; const at = this.frameAt;
-    for (const { man, id } of crew.jobs(T.tracks.map(t => t.id), this.frame, performance.now(), this.flow ? 42 : 0)) { const c = T.cut(id, at / 1000, this.aspect), side = c.side * H; this.give(man, { x: c.x * H - side / 2, y: c.y * H - side / 2, w: side, h: side, to: 288 }, at, id, () => { crew.men[man].busy = false; }); }
+    for (const { man, id } of crew.jobs(T.tracks.map(t => t.id), this.frame, performance.now(), !this.flow ? 0 : T.tracks.length > 1 || this.light ? 42 : 30)) { const c = T.cut(id, at / 1000, this.aspect), side = c.side * H; this.give(man, { x: c.x * H - side / 2, y: c.y * H - side / 2, w: side, h: side, to: 288 }, at, id, () => { crew.men[man].busy = false; }); }
     if (crew.search(performance.now(), T.tracks.length, T.tracks.some(t => t.miss))) this.give(2, { x: 0, y: 0, w: W, h: H, to: 512 }, at, null, () => { crew.scout.busy = false; });
   }
   async give(i, cut, at, id, failed) {

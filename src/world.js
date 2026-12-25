@@ -58,7 +58,7 @@ export class World {
         reading(o, p);
       } else if (o.follow && p.at !== undefined) { o.closed = !!p.closed; o.idle = !!p.idle; o.hidden = !!p.hidden; return; }
       o.nx = p.x; o.ny = p.y; o.closed = !!p.closed; o.idle = !!p.idle; o.hidden = !!p.hidden; return; }
-    this.pointers.set(id, { id, x: p.x, y: p.y, nx: p.x, ny: p.y, vx: 0, vy: 0, dir: 0, follow: p.follow || 0, at: p.at, age: 0, rx: 0, ry: 0, closed: !!p.closed, was: false, idle: !!p.idle, hidden: !!p.hidden, held: null, load: 0, spill: 0 });
+    this.pointers.set(id, { id, how: p.how ? { ...C.hand, ...p.how } : C.hand, x: p.x, y: p.y, nx: p.x, ny: p.y, vx: 0, vy: 0, dir: 0, follow: p.follow || 0, at: p.at, age: 0, rx: 0, ry: 0, closed: !!p.closed, was: false, idle: !!p.idle, hidden: !!p.hidden, held: null, load: 0, spill: 0 });
   }
 
   step(dt) {

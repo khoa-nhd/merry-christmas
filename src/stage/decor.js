@@ -1,8 +1,9 @@
 import { GIANTS } from './giants.js';
+import { tumble, rouse } from './lying.js';
 import { TREE, reach, onTree, THINGS, HANG, GIFTS, STAR } from './shapes.js';
 /** The rules of play in the air: grow trees, hang things, lights, sprays, zoom. Positions are screen pixels at 720 tall; no drawing here.
  *  Tell it about every hand each frame with hand(id, {x, y, closed, fist, point, air}); `air` is false while the hand is busy with snow or mist. */
-export const D = { trees: 1, size: .88, hold: .45, throwAt: 720, turns: 2, wrapTurns: 2.2, front: 36, onTree: 60, clapNear: 190, clapSpeed: 520, spray: 13, finale: 5, show: 17, again: 60, raise: .8, high: 330 };
+export const D = { trees: 1, size: .88, hold: .45, throwAt: 800, turns: 2, wrapTurns: 2.2, front: 36, onTree: 60, clapNear: 190, clapSpeed: 520, spray: 13, finale: 5, show: 17, again: 60, raise: .8, high: 330 };
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = t => t * t * (3 - 2 * t), wrap = a => a - TAU * Math.round(a / TAU);
 const rot = (p, a) => { const c = Math.cos(a), s = Math.sin(a); return { x: c * p.x - s * p.z, y: p.y, z: s * p.x + c * p.z }; };
 
@@ -70,7 +71,7 @@ export class Decor {
   foot(tree, u) { const n = tree.items.filter(i => i.thing.kind === 'gift').length, z = 1.0 + (n % 3) * .16; return rot({ ...rot({ x: u, y: 0, z }, -0), y: .24 }, this.cam.yaw - tree.spin); }
 
   // ---------- things in front ----------
-  fall(thing, x, y, vx = 0, vy = 0) { this.front.push({ thing, x, y, vx, vy, r: thing.size * 50, rot: 0, vr: vx * .006 + (this.rnd() - .5) * 2, age: 0, rest: false, sink: 0, turn: this.rnd() * TAU }); if (this.front.length > D.front) this.front.shift(); }
+  fall(thing, x, y, vx = 0, vy = 0) { this.front.push({ thing, x, y, vx, vy, r: thing.size * 50, rot: 0, vr: clamp(vx * .008, -6, 6) + (this.rnd() - .5) * 3, age: 0, rest: false, turn: this.rnd() * TAU }); const stay = this.front.filter(i => !i.out); if (stay.length > D.front) stay[0].out = .01; }      // the oldest fades away
   /** A fist opening: by a tree the things fly onto it, elsewhere they spray out and rain down on the snow. */
   burst(x, y) {
     const near = this.treeAt(x, y, 1.1); this.say('burst', x, { y, tree: !!near });
@@ -123,7 +124,7 @@ export class Decor {
   /** Santa comes when called, tree or no tree, unless he is on his way already. */
   santa() { if (this.time - (this.came ?? -99) < D.show) return false; this.came = this.time; for (const t of this.trees) if (t.done !== undefined) t.done = this.time; this.say('finale', this.W / 2); return true; }
 
-  step(dt, surface) {
+  step(dt, surface, balls = []) {
     this.time += dt; const list = [...this.hands.values()];
     for (const m of list) { if (m.fresh) { m.vx = (m.vx || 0) * .6 + (m.x - m.px) / dt * .4; m.vy = (m.vy || 0) * .6 + (m.y - m.py) / dt * .4; m.px = m.x; m.py = m.y; } const v = Math.hypot(m.vx || 0, m.vy || 0); if (!m.peak || v > m.peak.v || this.time - m.peak.t > .28) m.peak = { v, vx: m.vx || 0, vy: m.vy || 0, t: this.time };      // the fastest it went just now: a throw is over before the open hand is noticed
       if (m.mode === 'fist') m.charge = Math.min(1, m.charge + dt * 1.6); m.age = (m.age || 0) + dt; const a = m.point || m.stirs ? m.circle.feed(m.x, m.y, dt) : (m.circle.reset(), 0); if (a && m.air) { this.wind(m.circle.x, m.circle.y, a, dt); if (m.held && m.stirs) { m.held = null; m.mode = null; } } }
@@ -145,15 +146,14 @@ export class Decor {
       const since = this.time - (t.done ?? -1e9); if (since > (t.dark ? D.show : D.again) && this.time - (this.came ?? -99) > D.show && this.on && t.light > .8 && t.star?.age > .6 && t.toWrap === 1 && t.items.length > D.finale) { t.done = this.came = this.time; t.dark = false; this.say('finale', this.cam.project(t.x, 0, t.z).x); }
     }
     this.stepGiants(dt); this.trees = this.trees.filter(t => !(t.dying && t.grow < .02));
-    for (const i of this.front) this.tumble(i, dt, surface); this.front = this.front.filter(i => !(i.buried > 5) && i.y < 900);
+    tumble(this.front, dt, surface, this.W, (type, x, more) => this.say(type, x, more), balls); for (const i of this.front) if (i.out) i.out += dt / .7; this.front = this.front.filter(i => !(i.buried > 5) && !(i.out >= 1));
   }
   /** A sweeping hand or a rolling ball bumps the things lying in the snow out of its way. */
-  knock(x, y, r, vx) { for (const i of this.front) if (i.rest && i.age > .5 && Math.hypot(i.x - x, i.y - y) < r + i.r * .5) { i.rest = false; i.base = undefined; i.buried = 0; i.vx = clamp(vx * .55, -420, 420) + (i.x - x) * 1.5; i.vy = -130 - Math.min(170, Math.abs(vx) * .2); i.vr = i.vx * .01; i.y -= 4; } }
-  tumble(i, dt, surface) {
-    i.age += dt; const top = surface(i.x);
-    if (!i.rest) { i.vy += 900 * dt; i.x += i.vx * dt; i.y += i.vy * dt; i.rot += i.vr * dt; if (i.x < 20 && i.vx < 0 || i.x > this.W - 20 && i.vx > 0) i.vx *= -.4; if (i.y + i.r * .45 > top && i.vy > 0) { const hit = i.vy; i.rest = true; i.hit = hit; i.y = top - i.r * .5; i.sink = 0; i.vx = i.vy = 0; i.lie = i.rot - wrap(i.rot) * .55; if (hit > 60) this.say('land', i.x, { thing: i.thing, r: i.r, force: Math.min(1, hit / 700) }); } i.x = clamp(i.x, 12, this.W - 12); return; }
-    i.sink += (i.r * .16 - i.sink) * (1 - Math.exp(-dt * 3)); i.rot += (i.lie - i.rot) * (1 - Math.exp(-dt * 6)); if (i.base === undefined) i.base = i.y; const y = i.base + i.sink;
-    if (top > y + i.r * .75) { i.rest = false; i.base = undefined; i.vy = 0; i.vr = (this.rnd() - .5); return; } i.y = y; i.buried = top < y - i.r * 1.15 ? (i.buried || 0) + dt : 0;
+  knock(x, y, r, vx, vy = 0) {
+    for (const i of this.front) {
+      if (i.age < .4 || Math.hypot(i.x - x, i.y - y) > r + i.r * .7) continue; const to = clamp(vx * .7, -620, 620), more = to - i.vx; if (more * to <= 0) continue; const low = i.rest || i.down > 0;
+      if (i.rest) rouse(i); i.vx += more * .7; i.vr += clamp(more * .012, -7, 7); i.vy = low ? Math.min(i.vy, -70 - Math.min(170, Math.abs(vx) * .2)) : i.vy + clamp(vy * .7 - i.vy, -500, 500) * .5; i.hit = 0;
+    }
   }
   /** Where a hung thing is right now, flying in from the hand first. */
   where(tree, i) { const to = this.place(tree, i.l); if (i.age >= .5) return to; const t = ease(clamp(i.age / .5, 0, 1)), up = Math.sin(t * Math.PI) * .25; return { x: i.from.x + (to.x - i.from.x) * t, y: i.from.y + (to.y - i.from.y) * t + up, z: i.from.z + (to.z - i.from.z) * t }; }

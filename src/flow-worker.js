@@ -1,5 +1,5 @@
 // Keeps the last few camera pictures, small, and says how far each hand has moved since the moment it was last known at.
-import { shift, FLOW } from './flow.js';
+import { follow, same, FLOW } from './flow.js';
 const past = []; let canvas, g, tall = 0, raw;
 /** The camera's own brightness and colour planes, thinned out. Far quicker than drawing the picture and reading it back. */
 async function planes(f, w, h) {
@@ -15,14 +15,8 @@ onmessage = async ({ data: { image, at, points } }) => {
   try {
     const w = FLOW.w, h = Math.round(w * (image.displayHeight || image.height) / (image.displayWidth || image.width)); if (tall !== h) { tall = h; canvas = null; past.length = 0; }
     let px = await planes(image, w, h).catch(() => null); if (!px) { if (!canvas) { canvas = new OffscreenCanvas(w, h); g = canvas.getContext('2d', { willReadFrequently: true }); } g.drawImage(image, 0, 0, w, h); px = g.getImageData(0, 0, w, h).data; } const kind = canvas ? 'draw' : 'planes'; if (past.kind !== kind) { past.kind = kind; past.length = 0; }
-    past.push({ at, px }); read = performance.now() - t; if (past.length > 16) past.shift();
-    for (const p of points) {
-      let i = 0; for (let k = 1; k < past.length; k++) if (Math.abs(past[k].at - p.from) < Math.abs(past[i].at - p.from)) i = k; let x = p.x * w, y = p.y * h, off = 0, vx = p.vx, vy = p.vy, tx = p.tip && p.tip.x * w, ty = p.tip && p.tip.y * h; const steps = [];
-      for (; i < past.length - 1; i++) { const a = past[i], b = past[i + 1], dt = Math.max(.004, (b.at - a.at) / 1000), m = shift(a.px, b.px, w, h, x, y, p.size * h, vx * dt * w, vy * dt * h); x += m.dx; y += m.dy; vx = m.dx / w / dt; vy = m.dy / h / dt; off = Math.max(off, m.off); const s = { at: b.at, x: x / w, y: y / h };
-        if (p.tip) { const f = shift(a.px, b.px, w, h, tx, ty, p.tip.size * h, m.dx, m.dy, 6, .7); tx += f.dx; ty += f.dy; s.tx = (f.dx - m.dx) / w; s.ty = (f.dy - m.dy) / h; }      // the fingertip goes with the hand unless the picture clearly says otherwise: then the finger itself moved
-        steps.push(s); }
-      moves.push({ id: p.id, from: p.from, x: p.x, y: p.y, steps, off });
-    }
+    if (!same(past.at(-1)?.px, px)) past.push({ at, px }); read = performance.now() - t; if (past.length > 16) past.shift();
+    moves.push(...follow(past, points, w, h));
   } catch (e) { postMessage({ at, moves: [], warn: String(e), ms: 0 }); image.close?.(); return; }
   image.close(); postMessage({ at, moves, ms: performance.now() - t, read, kind: past.kind });
 };

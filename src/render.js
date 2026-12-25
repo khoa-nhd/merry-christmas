@@ -1,5 +1,6 @@
 import { C } from './config.js';
 import { SHINE } from './stage/giants.js';
+import { facing } from './stage/lying.js';
 
 const SNOW = '#e6e6e3', INK = '#2b2b2b', TWIG = '#3b3a39', CARROT = '#d9694f', SCARVES = [['#b3323a', '#96262f'], ['#3f7358', '#325e48'], ['#4d7ea8', '#3e688c']];
 const TAU = Math.PI * 2, clamp01 = v => Math.max(0, Math.min(1, v));
@@ -50,7 +51,7 @@ export class Renderer {
     }
   }
   picture(thing, x, y, rot, turn, k = 1) { const c = this.pictures?.(thing, turn); if (!c) return; const g = this.g, s = thing.size * 100 * 176 / 118 * k; g.save(); g.translate(x, y); g.rotate(rot); g.drawImage(c, -s / 2, -s / 2, s, s); g.restore(); }
-  item(i, w) { this.picture(i.thing, i.x - w.margin, i.y, i.rot, i.rest ? Math.round(i.turn / TAU * 8) : 4 + Math.round(Math.sin(i.age * 5 + i.turn) * 4)); }
+  item(i, w) { const g = this.g; if (i.out) g.globalAlpha = Math.max(0, 1 - i.out); this.picture(i.thing, i.x - w.margin, i.y, i.rot, facing(i)); g.globalAlpha = 1; }
   /** Light from the things lying in the snow colours the snow around them. */
   tint(w) {
     const g = this.g; g.globalCompositeOperation = 'source-atop';
@@ -58,7 +59,7 @@ export class Renderer {
       const p = this.lean.project(b.at.x, b.at.y, b.at.z), x = p.x - w.margin, top = w.surface(x), low = clamp01(1 - (top - p.y) / 520), k = b.grow * (1 - b.fade) * (.05 + .20 * low * low), r = 130 + 130 * (1 - low), mix = b.was ? b.turn : 1, from = SHINE[b.was || b.kind], [R, G, B] = SHINE[b.kind].map((v, i) => (from[i] + (v - from[i]) * mix) * 235 | 0); if (k < .01) continue;
       g.save(); g.translate(x, top); g.scale(1, .5); const s = g.createRadialGradient(0, 0, 0, 0, 0, r); s.addColorStop(0, `rgba(${R},${G},${B},${k})`); s.addColorStop(1, `rgba(${R},${G},${B},0)`); g.fillStyle = s; g.fillRect(-r, -r, r * 2, r * 2); g.restore();
     }
-    for (const i of this.decor.front) { if (!i.rest || i.buried > 3) continue; const x = i.x - w.margin, r = i.r * 2.6, [a, b, c] = i.thing.glow, s = g.createRadialGradient(x, i.y, i.r * .3, x, i.y, r), col = o => `rgba(${a * 255 | 0},${b * 235 | 0},${c * 235 | 0},${o})`; s.addColorStop(0, col(.34 * Math.min(1, i.age))); s.addColorStop(1, col(0)); g.fillStyle = s; g.beginPath(); g.arc(x, i.y, r, 0, TAU); g.save(); g.clip(); g.fillRect(x - r, w.surface(x) - 2, r * 2, r * 2); g.restore(); }
+    for (const i of this.decor.front) { const x = i.x - w.margin, close = clamp01(1 - (w.surface(x) - i.y - i.r) / 110) * (1 - (i.out || 0)) * clamp01(4 - (i.buried || 0)); if (close <= 0) continue; const r = i.r * 2.6, [a, b, c] = i.thing.glow, s = g.createRadialGradient(x, i.y, i.r * .3, x, i.y, r), col = o => `rgba(${a * 255 | 0},${b * 235 | 0},${c * 235 | 0},${o})`; s.addColorStop(0, col(.34 * Math.min(1, i.age) * close * close)); s.addColorStop(1, col(0)); g.fillStyle = s; g.beginPath(); g.arc(x, i.y, r, 0, TAU); g.save(); g.clip(); g.fillRect(x - r, w.surface(x) - 2, r * 2, r * 2); g.restore(); }
     g.globalCompositeOperation = 'source-over';
   }
 

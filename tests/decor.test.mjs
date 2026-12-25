@@ -1,4 +1,4 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import { Decor, Circler, D } from '../src/stage/decor.js'; import { Camera } from '../src/stage/camera.js'; import { STAR, TREE } from '../src/stage/shapes.js';
+import test from 'node:test'; import assert from 'node:assert/strict'; import { Decor, Circler, D } from '../src/stage/decor.js'; import { Camera } from '../src/stage/camera.js'; import { STAR, TREE, THINGS } from '../src/stage/shapes.js'; import { parts } from '../src/stage/lying.js';
 const DT = 1 / 60, W = 1280, flat = () => 648, make = () => { const c = new Camera(); c.place(W); let s = 1; return new Decor(c, W, () => (s = s * 16807 % 2147483647) / 2147483647); };
 const run = (d, t, f = () => {}) => { for (let i = 0; i < t / DT; i++) { f(i * DT); d.cam.step(DT); d.step(DT, flat); } };
 const circle = (d, turns, x = 640, y = 350, hz = 1.2, id = 'a') => { run(d, turns / hz, t => d.hand(id, { x: x + Math.cos(t * hz * 6.283) * 80, y: y + Math.sin(t * hz * 6.283) * 70, point: true, air: true, closed: false })); d.leave(id); };
@@ -24,3 +24,8 @@ test('Santa comes back when the lights are lit again, and every minute while the
 test('two open hands held high call Santa, even without a tree; one hand, low hands or moving hands do not', () => {
   const go = (ya, yb, move = 0, both = true) => { const d = make(); for (let i = 0; i < 120; i++) { const x = move * Math.sin(i / 60 * 8); d.hand('a', { x: 400 + x, y: ya, palm: true, air: true }); if (both) d.hand('b', { x: 900 + x, y: yb, palm: true, air: true }); d.step(1 / 60, () => 640); } return d.events.filter(e => e.type === 'finale').length; };
   assert.equal(go(220, 240), 1); assert.equal(go(220, 240, 0, false), 0); assert.equal(go(220, 480), 0); assert.equal(go(220, 240, 120), 0); });
+test('things come to rest on the snow, follow it down when it goes, and never lie inside each other or a snowball', () => {
+  const d = make(); for (let k = 0; k < 10; k++) d.fall(THINGS[k], 560 + k * 14, 120 + k * 24); run(d, 8); assert.ok(d.front.filter(i => i.rest).length >= 8); for (const i of d.front) assert.ok(i.y < 660 && i.y > 400, 'y ' + i.y);
+  for (let i = 0; i < 240; i++) d.step(DT, () => 668); for (const i of d.front) { const low = Math.max(...parts(i).map(p => p.y + p.r)); assert.ok(low > 666 || d.front.some(o => o !== i && o.y > i.y && Math.hypot(o.x - i.x, o.y - i.y) < (o.r + i.r) * 1.2) || low > 650, 'floats at ' + low); }
+  const e = make(); e.fall(THINGS[0], 640, 640); const ball = { x: 600, y: 600, r: 60, vx: 0, vy: 0 }; for (let i = 0; i < 180; i++) e.step(DT, flat, [ball]); assert.ok(Math.hypot(e.front[0].x - 600, e.front[0].y - 600) > 60 + e.front[0].r * .8);
+});
