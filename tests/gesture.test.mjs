@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { HandTracks } from '../src/gesture.js';
+import { videoBox } from '../src/hands.js';
+const hand = (x, y, gap) => { const p = Array.from({ length: 21 }, () => ({ x, y })); p[0] = { x, y: y + .3 }; p[9] = { x, y: y + .1 }; for (const [t, j] of [[8, 6], [12, 10], [16, 14], [20, 18]]) { p[t] = { x, y: y - .05 }; p[j] = { x, y: y + .08 }; } p[4] = { x: x - gap, y: y - .05 }; return p; };
+const feed = (h, list) => { let t = 0, n = 0, prev = false; for (const g of list) { const [p] = h.update([hand(.5, .5, g)], 1, t += .033); if (p.closed !== prev) { n++; prev = p.closed; } } return { n, prev }; };
+test('a jittery pinch does not flicker', () => { const r = feed(new HandTracks(), Array.from({ length: 60 }, (_, i) => i < 5 ? .2 : i < 9 ? .03 : .045 + (i % 2) * .023)); assert.equal(r.n, 1, 'changed ' + r.n + ' times'); });
+test('pinch then release', () => assert.deepEqual(feed(new HandTracks(), [.2, .2, .03, .03, .03, .2, .2, .2]), { n: 2, prev: false }));
+test('two hands keep their identity; a lost hand goes away', () => {
+  const h = new HandTracks(), a = h.update([hand(.2, .5, .2), hand(.8, .5, .2)], 1, 0), b = h.update([hand(.78, .5, .2), hand(.22, .5, .2)], 1, .03);
+  assert.equal(b.find(p => p.x < .5).id, a.find(p => p.x < .5).id); assert.equal(h.update([], 1, .1).length, 2); h.update([], 1, .3); assert.equal(h.update([], 1, .6).length, 0);
+});
+test('the video always covers the screen', () => { for (const [W, H] of [[1920, 1080], [390, 844], [2560, 900], [1024, 768]]) for (const [a, b] of [[1280, 720], [640, 480]]) { const v = videoBox(a, b, W, H); assert.ok(v.left <= .01 && v.top <= .01 && v.left + v.w >= W - .01 && v.top + v.h >= H - .01, `${W}x${H} ${JSON.stringify(v)}`); } });
+test('closing the fingers does not move the hand', () => { const h = new HandTracks(); let a, b; for (let i = 0; i < 9; i++) [a] = h.update([hand(.5, .5, .2)], 1, i * .04); for (let i = 9; i < 18; i++) [b] = h.update([hand(.5, .5, .03)], 1, i * .04); assert.ok(b.closed && Math.hypot(a.x - b.x, a.y - b.y) < .005); });
+test('a slow computer (4 looks a second, one missed) keeps the same hand', () => { const h = new HandTracks(), ids = new Set(); for (let i = 0; i < 12; i++) for (const p of h.update(i === 6 ? [] : [hand(.3 + i * .02, .5, .2)], 1, i * .25)) ids.add(p.id); assert.equal(ids.size, 1); });
+test('one finger out points, and is neither open-hand pinch nor fist', () => {
+  const finger = (x, y) => { const p = hand(x, y, .03); for (const [t, j] of [[12, 10], [16, 14], [20, 18]]) { p[t] = { x, y: y + .12 }; p[j] = { x, y: y - .02 }; } p[8] = { x, y: y - .2 }; p[6] = { x, y: y - .08 }; p[4] = { x: x + .02, y: y + .02 }; return p; };
+  const h = new HandTracks(); let p; for (let i = 0; i < 6; i++) [p] = h.update([finger(.5, .5)], 1, i * .05); assert.ok(p.point && !p.closed); assert.ok(Math.abs(p.tip.y - .3) < .01);
+  for (let i = 6; i < 12; i++) [p] = h.update([hand(.5, .5, .2)], 1, i * .05); assert.ok(!p.point && !p.closed);
+});
+test('a fist is told apart from a pinch', () => {
+  const fist = (x, y) => { const p = hand(x, y, .1); for (const [t, j] of [[8, 6], [12, 10], [16, 14], [20, 18]]) { p[t] = { x, y: y + .14 }; p[j] = { x, y: y - .02 }; } return p; }; let p;
+  const a = new HandTracks(); for (let i = 0; i < 6; i++) [p] = a.update([fist(.5, .5)], 1, i * .05); assert.ok(p.closed && p.fist);
+  const b = new HandTracks(); for (let i = 0; i < 6; i++) [p] = b.update([hand(.5, .5, .03)], 1, i * .05); assert.ok(p.closed && !p.fist);
+});

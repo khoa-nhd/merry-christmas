@@ -1,0 +1,161 @@
+import { C } from './config.js';
+import { World } from './world.js';
+import { reading, glide, glider } from './glide.js';
+import { Renderer } from './render.js';
+import { bindPointer } from './pointer.js';
+import { HandCamera, videoBox } from './hands.js';
+import { Sound } from './audio.js';
+import { Glass } from './glass.js';
+import { GlassView } from './render-glass.js';
+import { Stage } from './stage/stage.js';
+import { Decor } from './stage/decor.js';
+import { compose } from './photo.js';
+
+const $ = id => document.getElementById(id), canvas = $('scene'), video = $('cam'), sound = new Sound(), view = new Renderer(canvas);
+const world = new World(view.W + 2 * C.outside, -C.outside);
+const toWorld = (x, y) => ({ x: x / innerHeight * C.H - world.margin, y: y / innerHeight * C.H });
+const glass = new Glass(view.W), pane = new GlassView($('glass')); pane.resize(view.W);
+
+// ---------- the scene behind the snow ----------
+const stage = new Stage($('back')), decor = new Decor(stage.cam, view.W), skyHands = new Map(); stage.resize(view.W); view.decor = decor; view.pictures = (t, n) => stage.picture(t, n);
+/** Free air: no snow, no ball or snowman and no mist there, so the hand is for the trees. */
+const freeAir = (x, y) => { const wx = x - world.margin; return y < world.surface(wx) - 26 && !glass.near(x, y) && !world.bodies.some(b => b.centers().some(c => Math.hypot(wx - c.x, y - c.y) < c.r + 24)); };
+const thingAt = (x, y) => !!decor.giantAt(x, y) && freeAir(x, y) || decor.front.some(i => Math.hypot(i.x - x, i.y - y) < i.r * .9 && y < world.surface(x - world.margin) + 4);
+bindPointer(canvas, world, toWorld, glass, {
+  set: (id, closed) => skyHands.set(id, { ...skyHands.get(id), mouse: true, closed }), leave: id => { skyHands.delete(id); decor.leave(id); }, thing: thingAt,
+  twice: (x, y) => { const b = decor.giantAt(x, y); if (b) { decor.change(b); return; } if (!(decor.treeAt(x, y) && decor.lights())) decor.burst(x, y); }, turn: (x, y) => { stage.cam.turn(x, y); seen.zoom = true; }, zoom: k => { stage.cam.scale(k); seen.zoom = true; },
+});
+addEventListener('keydown', e => { if (e.repeat || guide.open || $('shot').open || e.ctrlKey || e.metaKey || e.altKey) return; if (e.key === 'l' || e.key === 'L') decor.lights(); if (e.key === 'n' || e.key === 'N') { const p = toWorld(mouse.x, mouse.y); decor.conjure(p.x + world.margin, p.y); } if (e.key === '0') stage.cam.reset(); if (e.key === 'h' || e.key === 'H') openGuide(); });
+/** Every frame: tell the scene where each hand is, in screen units. */
+function feedSky() {
+  for (const [id, h] of skyHands) {
+    const p = world.pointers.get(id); if (!p) { skyHands.delete(id); decor.leave(id); continue; } let x = p.x + world.margin, y = p.y;
+    if (h.mouse) { decor.hand(id, { x, y, closed: h.closed, mouse: true, fist: false, point: true, air: h.closed || freeAir(x, y) }); continue; }
+    const ring = rings.get(id); if (h.closed && !h.fist || h.hold) { x += h.dx || 0; y += h.dy || 0; } else if (h.point && ring) { x = ring.x; y = ring.y; } else if (h.two) { x += h.tx; y += h.ty; }
+    decor.hand(id, { x, y, closed: h.grip === 'air', fist: h.fist, point: h.point, two: h.two, air: h.grip === 'air' || freeAir(x, y) && !glass.near(x, y) }); h.hold = false;
+  }
+}
+
+const rings = new Map();                                                        // the small circle at each writing fingertip
+let box = null, hands = [], faceReady = false, space = false, mouse = { x: innerWidth / 2, y: innerHeight * .4 };
+const placeVideo = () => { if (!video.videoWidth) return; box = videoBox(video.videoWidth, video.videoHeight, innerWidth, innerHeight); for (const k of ['left', 'top']) video.style[k] = box[k] + 'px'; video.style.width = box.w + 'px'; video.style.height = box.h + 'px'; };
+const showHands = list => {
+  if (!box) return; for (const h of hands) if (!list.some(n => n.id === h.id)) { skyHands.delete(h.id); decor.leave(h.id); world.setPointer(h.id, null); glass.handGone(h.id); rings.delete(h.id); }
+  const spot = q => toWorld(box.left + (1 - q.x) * box.w, box.top + q.y * box.h);
+  const now = performance.now() / 1000;
+  for (const h of list) {
+    const late = now - h.at + .03;                                              // the picture was already this old when the answer came
+    const tip = spot(h.tip), pen = h.point && !h.closed && tip.y < world.surface(tip.x) - 10; h.pen = pen ? { x: tip.x + world.margin, y: tip.y } : null;     // one finger over the glass writes; down in the snow it is a hand like any other
+    glass.pen(h.id, pen ? { ...h.pen, at: h.at } : null);
+    if (!pen) rings.delete(h.id); else { const o = rings.get(h.id), r = spot(h.rawTip), q = { x: r.x + world.margin, y: r.y, at: h.at, late }; if (!o) rings.set(h.id, glider(q)); else if (o.at !== h.at) reading(o, q); }
+
+    // a hand that closes in the free air belongs to the trees until it opens; a fist lowered into the snow turns back to rolling
+    const at = spot(h), s = skyHands.get(h.id) || {}, sx = at.x + world.margin, tipAt = spot(h.tip); if (h.closed && !s.closed) { s.grip = world.pointers.get(h.id)?.held || !(freeAir(sx, at.y) || thingAt(tipAt.x + world.margin, tipAt.y)) ? 'snow' : 'air'; s.dx = tipAt.x - at.x; s.dy = tipAt.y - at.y; }
+    if (!h.closed) { s.hold = s.grip === 'air' && s.closed && !s.fist; s.grip = null; } else if (s.grip === 'air' && h.fist && at.y > world.surface(at.x) - 12) { s.grip = 'snow'; decor.cancel(h.id); }
+    s.closed = h.closed; s.fist = h.fist; s.point = h.point && !h.closed; s.two = h.two; s.tx = tipAt.x - at.x; s.ty = tipAt.y - at.y; skyHands.set(h.id, s); const up = s.grip === 'air';
+    world.setPointer(h.id, { ...spot({ x: h.rawX, y: h.rawY }), idle: pen || up, hidden: pen || up && !h.fist, closed: h.closed && !up, at: h.at, late, follow: C.hand.follow });
+  }
+  hands = list;
+};
+const camera = new HandCamera(video, showHands, () => { faceReady = true; }), say = t => { const h = $('hint'); h.textContent = t; h.classList.remove('quiet'); clearTimeout(say.t); say.t = setTimeout(() => h.classList.add('quiet'), 16000); };
+const HINT = { mouse: 'Press on the snow and drag to roll a ball. Stack two for a snowman. Move across to sweep.', hands: 'Close your hand on the snow to roll and carry snow. Open it to sweep. Stack two for a snowman.', breath: 'Open your mouth wide and breathe on the glass.', space: 'Hold Space to breathe on the glass.', dark: 'Your camera is running slowly. More light in the room makes your hands smoother.', write: 'Write with one finger. Swipe sideways to wipe it clean.', tree: 'Point one finger and draw circles in the air to grow a tree.', treeMouse: 'Draw circles in the air with the mouse to grow a tree.', wrap: 'Circle the tree again to wrap it in gold.', hang: 'Pinch in the air to pick an ornament. Let go on the tree to hang it.', hangMouse: 'Press and hold in the air to pick an ornament. Let go on the tree.', top: 'Pinch near the top for the star, near the foot for a gift.', fist: 'Make a fist by the tree, then open it to throw a handful on.', clap: 'Clap your hands to switch on the lights.', clapMouse: 'Double-click the tree to switch on the lights.', zoom: 'Pinch with both hands, then pull apart to come closer or move them to look around.', zoomMouse: 'Scroll to come closer. Drag with the right button to look around.', draw: 'Hold and drag to write. Swipe sideways to wipe it clean.' };
+
+Object.assign(HINT, { shape: 'Hold up two fingers in the air for something new. Do it over a shape to change it.', shapeMouse: 'Draw circles in the empty air for something new. Double-click a shape to change it.' });
+
+addEventListener('resize', () => { view.resize(); world.resize(view.W + 2 * C.outside, -C.outside); glass.resize(view.W); pane.resize(view.W); decor.W = view.W; stage.resize(view.W); placeVideo(); });
+video.addEventListener('resize', placeVideo); video.addEventListener('loadedmetadata', placeVideo);
+addEventListener('pointerdown', () => sound.unlock()); addEventListener('keydown', () => sound.unlock());
+
+$('camera').onclick = async () => {
+  const b = $('camera');
+  if (camera.stream) { camera.stop(); showHands([]); document.body.classList.remove('live'); b.textContent = 'Play with your hands'; say(HINT.mouse); return; }
+  b.disabled = true; say('Starting the camera. The first time takes a few seconds.');
+  try { await camera.start(); placeVideo(); document.body.classList.add('live'); b.textContent = 'Turn off camera'; say(HINT.hands); }
+  catch (e) { console.warn(e); say(e.name === 'NotAllowedError' ? 'Camera access is blocked. Allow it from the address bar, or keep playing with the mouse.' : e.name === 'NotFoundError' ? 'No camera found. You can keep playing with the mouse.' : 'Hand tracking did not load. Check your connection and try again.'); }
+  b.disabled = false;
+};
+for (const [k, name] of [['sound', 'Sound'], ['music', 'Music']]) $(k).onclick = e => { sound.mute(k, !sound.off[k]); e.currentTarget.textContent = `${name} ${sound.off[k] ? 'on' : 'off'}`; };
+say(HINT.mouse);
+
+// ---------- guide ----------
+const guide = $('guide'), by = way => { guide.classList.toggle('by-mouse', way === 'mouse'); $('by-hands').setAttribute('aria-pressed', way !== 'mouse'); $('by-mouse').setAttribute('aria-pressed', way === 'mouse'); };
+const openGuide = () => { by(camera.stream || !guide.dataset.seen ? 'hands' : 'mouse'); guide.dataset.seen = 1; guide.showModal(); $('guide-close').focus({ preventScroll: true }); };
+$('help').onclick = openGuide; $('by-hands').onclick = () => by('hands'); $('by-mouse').onclick = () => by('mouse'); $('guide-close').onclick = () => guide.close(); guide.onclick = e => { if (e.target === guide) guide.close(); };
+let met = true; try { met = !!localStorage.getItem('met'); localStorage.setItem('met', '1'); } catch {} if (!met && !new URLSearchParams(location.search).has('debug')) openGuide();       // once, for someone who opens the link for the first time
+
+// ---------- a picture to keep ----------
+const shot = $('shot'), again = (el, text) => { el.classList.remove('go'); void el.offsetWidth; if (text !== undefined) el.textContent = text; el.classList.add('go'); }; let counting = false, snap = null, picture = null;
+async function takePicture() {
+  if (counting || guide.open) return; counting = true; shot.close(); try { for (const n of [3, 2, 1]) { again($('count'), n); sound.play({ type: 'grow', step: 3 - n }); await new Promise(r => setTimeout(r, 900)); } $('count').classList.remove('go'); $('count').textContent = '';
+    view.shy = true; await new Promise(r => setTimeout(r, 90)); const c = await new Promise(r => { snap = r; }); view.shy = false; again($('flash')); sound.play({ type: 'lights' }); const blob = await new Promise(r => c.toBlob(r, 'image/png')); if (picture) URL.revokeObjectURL(picture.url); picture = { file: new File([blob], 'merry-christmas.png', { type: 'image/png' }), url: URL.createObjectURL(blob) };
+    $('shot-img').src = picture.url; $('shot-send').hidden = !navigator.canShare?.({ files: [picture.file] }); await new Promise(r => setTimeout(r, 350)); shot.showModal(); $('shot-save').focus({ preventScroll: true });
+  } catch (e) { console.warn(e); say('The picture did not work this time. Try again.'); } finally { view.shy = false; counting = false; }
+}
+$('photo').onclick = $('shot-again').onclick = takePicture; $('shot-close').onclick = () => shot.close(); $('shot-save').onclick = () => Object.assign(document.createElement('a'), { href: picture.url, download: picture.file.name }).click(); $('shot-send').onclick = () => navigator.share({ files: [picture.file], title: 'Merry Christmas' }).catch(() => {});
+addEventListener('keydown', e => { if ((e.key === 'p' || e.key === 'P') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) takePicture(); });
+
+// ---------- breath ----------
+addEventListener('pointermove', e => { mouse = { x: e.clientX, y: e.clientY }; });
+addEventListener('keydown', e => { if (e.code !== 'Space' || guide.open || $('shot').open || e.target.closest?.('button')) return; e.preventDefault(); space = true; });
+addEventListener('keyup', e => { if (e.code === 'Space') space = false; }); addEventListener('blur', () => { space = false; });
+document.addEventListener('click', e => { if (e.detail) e.target.closest('button')?.blur(); });        // so Space breathes instead of pressing the last button again
+const told = new Set(), tell = (k, wait) => { if (!told.has(k)) { told.add(k); setTimeout(() => say(HINT[k]), wait); } };
+let breathing = 0;
+function breathe(dt) {
+  const m = camera.mouth, live = camera.stream && box && m.on && performance.now() / 1000 - m.at < .5; breathing *= Math.exp(-7 * dt);
+  if (live || space) {
+    const p = live ? { x: box.left + (1 - m.x) * box.w, y: box.top + m.y * box.h } : mouse, s = C.H / innerHeight;
+    glass.breathe(p.x * s, p.y * s, dt, live ? m.strength : 1, live ? m.size : 1); breathing += (1 - breathing) * Math.min(1, 9 * dt); if (glass.breathAge > .8) tell(camera.stream ? 'write' : 'draw', 0);
+  }
+  if (camera.stream && faceReady && !live) tell('breath', 9000); else if (!camera.stream && world.time > 17) tell('space', 0);
+}
+/** What the mist blurs: the dimmed camera picture and the snow in front of it. */
+const behind = (g, w, h) => {
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.fillStyle = '#181818'; g.fillRect(0, 0, w, h); const k = w / innerWidth;
+  if (camera.stream && box) { g.globalAlpha = .34; g.setTransform(-k, 0, 0, k, (2 * box.left + box.w) * k, 0); g.drawImage(video, box.left, box.top, box.w, box.h); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; }
+  g.globalCompositeOperation = 'lighter'; g.drawImage($('back'), 0, 0, w, h); g.globalCompositeOperation = 'source-over'; g.drawImage(canvas, 0, 0, w, h);
+};
+
+// ---------- keeping up ----------
+let checked = 0, slowCam = 0, slowRead = 0, shrunk = false; const readout = new URLSearchParams(location.search).has('stats') && document.body.appendChild(Object.assign(document.createElement('pre'), { id: 'stats' }));
+function keepUp(now) {
+  if (!camera.stream || !document.body.classList.contains('live') || document.hidden) { checked = now; camera.check(1); slowCam = slowRead = 0; return; }
+  const secs = (now - checked) / 1000; if (secs < 2) return; checked = now; const h = camera.check(secs);
+  if (readout) readout.textContent = `camera ${h.cam.toFixed(0)}/s  hands ${h.reads.toFixed(0)}/s  detect ${h.ms.toFixed(0)}ms  delay ${h.lag.toFixed(0)}ms  drawing ${(stats.frames - (keepUp.f || 0)) / secs | 0}/s  ${video.videoWidth}x${video.videoHeight}${camera.light ? '  light' : ''}`; keepUp.f = stats.frames;
+  slowCam = h.cam < 20 ? slowCam + 1 : 0; slowRead = h.cam >= 12 && h.reads < Math.min(h.cam, 25) * .65 ? slowRead + 1 : 0;
+  if (slowCam >= 2) { slowCam = 0; if (!shrunk) { shrunk = true; camera.smaller(); } else if (!told.has('dark')) { told.add('dark'); say(HINT.dark); } }
+  if (slowRead >= 2 && !camera.light) { camera.light = true; camera.spare(); view.cap = 1; view.resize(); stage.resize(view.W, .8); }                 // give the graphics card back to the hands
+}
+
+// ---------- what happens in the scene ----------
+let growStep = -1;
+function sceneEvents() {
+  for (const p of world.pointers.values()) if (!p.closed && !p.idle && Math.abs(p.vx) > 160) decor.knock(p.x + world.margin, p.y, 26, p.vx);
+  for (const b of world.bodies) if (Math.abs(b.vx) > 40 || b.held && Math.abs(b.held.vx) > 40) decor.knock(b.x + world.margin, b.y, b.base.r, b.held ? b.held.vx : b.vx);
+  for (const e of decor.events) {
+    if (e.type === 'land') { const x = e.x - world.margin, got = world.snow.take(x - e.r, x + e.r, q => { const d = (q - x) / e.r; return world.snow.heightAt(q) - e.r * .42 * Math.max(0, 1 - d * d) * e.force; }); for (const s of [-1, 1]) world.pour(x + s * e.r * 1.5, got / 2, e.r * .8); sound.play({ ...e, type: 'fell' }); continue; }
+    if (e.type === 'shape' || e.type === 'changed') { seen.shape = (seen.shape || 0) + 1; sound.play({ ...e, type: e.type === 'shape' ? 'grown' : 'wrapped' }); continue; } if (e.type === 'gone') { stage.pop(e.x, e.y, 1.5); sound.play({ ...e, type: 'burst' }); continue; }
+    if (e.type === 'burst') stage.pop(e.x, e.y, 1.6); if (e.type === 'grown') seen.tree = true; if (e.type === 'wrapped') seen.wrap = true; if (e.type === 'hang') seen.hang = (seen.hang || 0) + 1; if (e.type === 'lights') seen.lights = true;
+    if (e.type === 'finale') { stage.finale(); for (const b of world.bodies) if (b.alive) b.wave = 6; } sound.play(e);
+  }
+  decor.events.length = 0; const t = [...decor.trees, ...decor.giants].find(q => q.to < 1 || q.toWrap > 0 && q.toWrap < 1), k = t ? Math.floor((t.to < 1 ? t.to : t.toWrap) * 11) : -1; if (k > growStep && k > 0) sound.play({ type: 'grow', step: k }); growStep = k;
+  document.body.classList.toggle('party', !!stage.show && stage.show.age < 15.6);
+}
+/** One small lesson at a time, the next only after the last was done or some time has passed. */
+new Promise(go => { const f = $('fonts'); if (!f || f.media === 'all') go(); else { f.addEventListener('load', () => setTimeout(go)); f.addEventListener('error', go); setTimeout(go, 6000); } }).then(() => document.fonts?.load('190px Newsreader')).catch(() => {}).then(() => (window.requestIdleCallback || setTimeout)(() => stage.prepare()));
+const seen = {}; let lesson = 0, lessonAt = 26;
+function teach(t) {
+  if (t < lessonAt || stage.show) return; const live = !!camera.stream, L = [['tree', seen.tree || decor.trees.length], ['shape', seen.shape > 1], ['hang', seen.hang > 0], ['wrap', seen.wrap], ['top', decor.trees.some(q => q.star)], ['fist', !live || seen.hang > 9], ['clap', seen.lights], ['zoom', seen.zoom || decor.zooming()]];
+  while (lesson < L.length && L[lesson][1]) lesson++; if (lesson >= L.length) return; if (lesson > 0 && !seen.tree) { lesson = 0; } const k = L[lesson][0]; say(HINT[!live && HINT[k + 'Mouse'] || k]); lessonAt = t + 22; teach.n = (teach.n || 0) + 1; if (teach.n > 2 && lesson > 0) { lesson++; teach.n = 0; }
+}
+
+let last = performance.now(), acc = 0; const DT = 1 / 120, stats = { frames: 0, work: 0, worst: 0 };
+function frame(now) {
+  acc = Math.min(acc + (now - last) / 1000, .06); last = now; const t = performance.now();
+  const spent = acc; while (acc >= DT) { world.step(DT); acc -= DT; }
+  const dt = spent - acc; if (dt > 0) { feedSky(); decor.step(dt, x => world.surface(x - world.margin)); if (decor.zooming()) seen.zoom = true; sceneEvents(); teach(world.time); for (const o of rings.values()) for (let i = 0; i < 2; i++) glide(o, dt / 2); breathe(dt); for (const p of world.pointers.values()) if (!p.closed && !p.idle) glass.hand(p.id, p.x + world.margin, p.y, p.vx, p.vy, C.glass.palm, p.follow ? C.glass.swipe : C.glass.swipe * 2.6); glass.step(dt); }
+  for (const e of world.events) sound.play(e); world.events.length = 0; sound.update(world.rolling, world.sweeping, breathing, glass.rub);
+  keepUp(now); view.lean = stage.cam; stage.lamp.solid = !!snap; stage.draw(decor, dt, world.time); view.draw(world); pane.draw(glass, behind, now, view.shy ? [] : [...rings.values()]); if (snap) { snap(compose({ video, box, back: $('back'), scene: canvas, glass: $('glass'), live: !!camera.stream })); snap = null; } const ms = performance.now() - t; stats.frames++; stats.work += ms; stats.worst = Math.max(stats.worst, ms); requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+if (new URLSearchParams(location.search).has('debug')) window.__app = { stage, decor, glass, pane, world, view, camera, sound, stats, C };

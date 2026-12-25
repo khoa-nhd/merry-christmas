@@ -1,0 +1,5 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { drop, flow, W } from '../src/drops.js';
+const go = (list, s, wipe = () => 0) => { for (let i = 0; i < s * 60; i++) list = flow(list, 1 / 60, wipe); return list; };
+test('a heavy drop runs down and leaves small ones behind; a tiny one stays', () => { let l = go([drop(100, 50, 5)], 1.2); assert.ok(l.some(d => !d.bead && d.y > 90) || l.length === 0); assert.ok(l.some(d => d.bead)); const [s] = go([Object.assign(drop(100, 50, 1), { bead: true, next: 99, grip: 1e6 })], .3); assert.equal(s.y, 50); });
+test('drops that meet become one and no water is made', () => { const a = drop(100, 100, 3), b = drop(102, 101, 2), m = a.m + b.m, l = flow([a, b], 1 / 60, () => 0); assert.equal(l.filter(d => !d.bead).length, 1); assert.ok(l[0].m <= m + .01); });
+test('every drop is gone in the end and there are never too many', () => { let l = Array.from({ length: 12 }, (_, i) => drop(i * 40, 20, 4.4)); for (let i = 0; i < 60 * 40; i++) { l = flow(l, 1 / 60, () => 2); assert.ok(l.length <= W.max + 12); } l = go(l, 120); assert.equal(l.length, 0); });

@@ -1,0 +1,8 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Looks</title><style>body{margin:0;background:#181818}canvas{position:fixed;inset:0;width:100%;height:100%}</style><canvas id="c"></canvas>
+<script type="module">
+import { Lamp } from '/src/stage/lamp.js'; import { Camera } from '/src/stage/camera.js'; import * as S from '/src/stage/shapes.js';
+const l = new Lamp(c), cam = new Camera(), q = new URLSearchParams(location.search); l.resize(); cam.place(720 * innerWidth / innerHeight); cam.yaw = +q.get('yaw') || 0; cam.pitch = +(q.get('pitch') || .08); cam.zoom = +q.get('zoom') || 1;
+const t = S.tree(), g = S.garland(), li = S.lights(), f = S.forest(), sk = S.sky(), th = S.THINGS.map(S.thing);
+const draw = n => { l.begin(cam, n / 1000); l.draw(sk); l.draw(f); l.draw(t, { x: -2.6, grow: .55 }); l.draw(t); l.draw(g); l.draw(li); for (let i = 0; i < 26; i++) { const p = S.onTree(.05 + i / 26 * .82, i * 2.4, 1.04), k = i % S.HANG.length; l.draw(th[S.HANG[k].id], { ...p, scale: S.HANG[k].size, spin: i }); } l.draw(th[13], { y: S.TREE.h + .2, scale: .74 });
+  S.THINGS.forEach((k, i) => l.draw(th[i], { ...cam.unproject(cam.cx + 200 + (i % 5) * 85, 200 + (i / 5 | 0) * 90, 0), scale: .8, spin: .5 - cam.yaw })); requestAnimationFrame(draw); }; draw(0); window.__app = 1;
+</script>

@@ -1,0 +1,160 @@
+import { C } from './config.js';
+import { SHINE } from './stage/giants.js';
+
+const SNOW = '#e6e6e3', INK = '#2b2b2b', TWIG = '#3b3a39', CARROT = '#d9694f', SCARVES = [['#b3323a', '#96262f'], ['#3f7358', '#325e48'], ['#4d7ea8', '#3e688c']];
+const TAU = Math.PI * 2, clamp01 = v => Math.max(0, Math.min(1, v));
+const pop = t => { t = clamp01(t); return t === 0 ? 0 : 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2; };   // springs out with a small overshoot
+const hash = n => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
+
+/** Paper grain: warm white with fine specks gathered in patches. */
+function paper() {
+  const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'); g.fillStyle = SNOW; g.fillRect(0, 0, S, S);
+  const G = 11, grid = Array.from({ length: G * G }, Math.random), at = (x, y) => grid[((y % G) + G) % G * G + ((x % G) + G) % G];
+  const noise = (x, y) => { const X = x / S * G, Y = y / S * G, i = Math.floor(X), j = Math.floor(Y), s = t => t * t * (3 - 2 * t), u = s(X - i), v = s(Y - j);
+    return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v; };
+  for (let i = 0; i < 90000; i++) {
+    const x = Math.random() * S, y = Math.random() * S; if (noise(x, y) < .12 + Math.random() * .62) continue;
+    g.fillStyle = Math.random() < .72 ? `rgba(172,172,172,${.10 + Math.random() * .22})` : 'rgba(255,255,255,.5)';
+    const r = Math.random() < .85 ? 1.5 : 2.6; g.fillRect(x, y, r, r);
+  }
+  return c;
+}
+
+export class Renderer {
+  constructor(canvas) { this.cv = canvas; this.g = canvas.getContext('2d'); this.paper = this.g.createPattern(paper(), 'repeat'); this.resize(); }
+  resize() {
+    const d = Math.min(devicePixelRatio || 1, this.cap || 2), w = this.cv.clientWidth, h = this.cv.clientHeight;
+    this.cv.width = Math.round(w * d); this.cv.height = Math.round(h * d); this.k = this.cv.height / C.H; this.W = C.H * w / h;
+  }
+  fillPaper(x = 0, y = 0, angle = 0) {
+    this.paper.setTransform(new DOMMatrix().translateSelf(x, y).rotateSelf(angle * 180 / Math.PI).scaleSelf(.5)); this.g.fillStyle = this.paper; this.g.fill();
+  }
+
+  draw(w) {
+    const g = this.g; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.cv.width, this.cv.height); const lean = this.lean || { zoom: 1, yaw: 0 }, s = this.k * (1 + .012 * (lean.zoom - 1)); g.setTransform(s, 0, 0, s, w.margin * s + (this.k - s) * this.W / 2 + Math.sin(lean.yaw) * 4 * this.k, (this.k - s) * C.H);   // the front barely follows the scene behind it
+    this.hill(w, lean); this.flakes(w);
+    for (const b of w.bodies) if (!b.held) this.body(b, w);
+    if (this.decor) for (const i of this.decor.front) this.item(i, w);
+    this.ground(w); if (this.decor) this.tint(w);
+    for (const d of w.debris) this.clump(d);
+    for (const b of w.bodies) if (b.held) this.body(b, w);
+    if (this.decor) for (const m of this.decor.hands.values()) if (m.held) this.picture(m.held, m.x - w.margin, m.y, Math.max(-.5, Math.min(.5, (m.vx || 0) * .0006)), 4 + Math.round(Math.sin(w.time * 2) * 3), 1.1);
+    if (!this.shy) for (const p of w.pointers.values()) this.hand(p);
+  }
+  /** A low bank of snow between the trees and us: their feet stand behind it. Same paper, a little darker because it is further away. */
+  hill(w, { zoom, yaw }) {
+    const g = this.g, W = this.W, at = x => { const u = (x - W / 2) / zoom ** .5 + yaw * 260; return 612 + Math.sin(u * .0062 + 1) * 7 + Math.sin(u * .0151) * 4; }; g.beginPath(); g.moveTo(-40 - w.margin, C.H + 20); for (let x = -40; x <= W + 40; x += 16) g.lineTo(x - w.margin, at(x)); g.lineTo(W + 40 - w.margin, C.H + 20); g.closePath(); this.fillPaper(yaw * -260, 0); const s = g.createLinearGradient(0, 604, 0, 676); s.addColorStop(0, 'rgba(38,50,76,.56)'); s.addColorStop(1, 'rgba(22,28,44,.80)'); g.fillStyle = s; g.fill();
+    if (this.decor && this.lean?.project) for (const t of this.decor.trees) if (t.light > .02) {                     // the lights warm the snow at the tree's foot
+      const f = this.lean.project(t.x, 0, t.z), r = f.k * 2.6; g.save(); g.clip(); g.translate(f.x - w.margin, 616); g.scale(1, .22); const l = g.createRadialGradient(0, 0, 0, 0, 0, r); l.addColorStop(0, `rgba(255,200,130,${.42 * t.light})`); l.addColorStop(.5, `rgba(255,160,130,${.16 * t.light})`); l.addColorStop(1, 'rgba(255,160,130,0)'); g.fillStyle = l; g.fillRect(-r, -r, r * 2, r * 2); g.restore();
+    }
+  }
+  picture(thing, x, y, rot, turn, k = 1) { const c = this.pictures?.(thing, turn); if (!c) return; const g = this.g, s = thing.size * 100 * 176 / 118 * k; g.save(); g.translate(x, y); g.rotate(rot); g.drawImage(c, -s / 2, -s / 2, s, s); g.restore(); }
+  item(i, w) { this.picture(i.thing, i.x - w.margin, i.y, i.rot, i.rest ? Math.round(i.turn / TAU * 8) : 4 + Math.round(Math.sin(i.age * 5 + i.turn) * 4)); }
+  /** Light from the things lying in the snow colours the snow around them. */
+  tint(w) {
+    const g = this.g; g.globalCompositeOperation = 'source-atop';
+    if (this.lean?.project) for (const b of this.decor.giants) {                 // the big shapes shine down on it, more the lower they float
+      const p = this.lean.project(b.at.x, b.at.y, b.at.z), x = p.x - w.margin, top = w.surface(x), low = clamp01(1 - (top - p.y) / 520), k = b.grow * (1 - b.fade) * (.05 + .20 * low * low), r = 130 + 130 * (1 - low), mix = b.was ? b.turn : 1, from = SHINE[b.was || b.kind], [R, G, B] = SHINE[b.kind].map((v, i) => (from[i] + (v - from[i]) * mix) * 235 | 0); if (k < .01) continue;
+      g.save(); g.translate(x, top); g.scale(1, .5); const s = g.createRadialGradient(0, 0, 0, 0, 0, r); s.addColorStop(0, `rgba(${R},${G},${B},${k})`); s.addColorStop(1, `rgba(${R},${G},${B},0)`); g.fillStyle = s; g.fillRect(-r, -r, r * 2, r * 2); g.restore();
+    }
+    for (const i of this.decor.front) { if (!i.rest || i.buried > 3) continue; const x = i.x - w.margin, r = i.r * 2.6, [a, b, c] = i.thing.glow, s = g.createRadialGradient(x, i.y, i.r * .3, x, i.y, r), col = o => `rgba(${a * 255 | 0},${b * 235 | 0},${c * 235 | 0},${o})`; s.addColorStop(0, col(.34 * Math.min(1, i.age))); s.addColorStop(1, col(0)); g.fillStyle = s; g.beginPath(); g.arc(x, i.y, r, 0, TAU); g.save(); g.clip(); g.fillRect(x - r, w.surface(x) - 2, r * 2, r * 2); g.restore(); }
+    g.globalCompositeOperation = 'source-over';
+  }
+
+  flakes(w) {
+    const g = this.g;
+    for (const f of w.flakes) {
+      g.save(); g.translate(f.x, f.y); g.rotate(f.rot); g.globalAlpha = f.a; g.fillStyle = '#c9c9c6';
+      g.beginPath(); g.ellipse(0, 0, f.r * 1.25, f.r * .85, 0, 0, TAU); g.fill(); g.restore();
+    }
+  }
+
+  /** The snow along the bottom of the screen. */
+  ground(w) {
+    const g = this.g, h = w.snow.h, n = w.snow.n, dx = w.snow.dx, F = C.floor, at = i => { i = Math.max(1, Math.min(n - 2, i)); return F - (h[i - 1] + h[i] * 2 + h[i + 1]) / 4; };
+    g.beginPath(); g.moveTo(0, F + 10); g.lineTo(2, at(2));
+    for (let i = 2; i < n - 2; i += 2) { const x = i * dx, nx = Math.min(n - 1, i + 2) * dx; g.quadraticCurveTo(x, at(i), (x + nx) / 2, (at(i) + at(i + 2)) / 2); }
+    g.lineTo(w.W, F + 10); g.closePath(); this.fillPaper();
+  }
+
+  /** A snowball outline: round but a little lumpy, each one in its own way. */
+  outline(x, y, r, ball, squash = 0, cap = 0) {
+    const g = this.g, N = 30, pts = [], q = ball.seed;
+    for (let i = 0; i < N; i++) {
+      const t = i / N * TAU, a = t - ball.angle; let k = 1;
+      for (let m = 2; m < 6; m++) k += [0, 0, .030, .026, .012, .007][m] * (hash(q + m) * .8 + .5) * Math.cos(m * a + hash(q + m * 7) * TAU);
+      if (cap) { const up = Math.sin(t); if (up < 0) k += cap * up * up * up * up; }
+      pts.push([x + Math.cos(t) * r * k * (1 + squash * .07), y + Math.sin(t) * r * k * .97 * (1 - squash * .10)]);
+    }
+    g.beginPath(); g.moveTo((pts[N - 1][0] + pts[0][0]) / 2, (pts[N - 1][1] + pts[0][1]) / 2);
+    for (let i = 0; i < N; i++) { const p = pts[i], q2 = pts[(i + 1) % N]; g.quadraticCurveTo(p[0], p[1], (p[0] + q2[0]) / 2, (p[1] + q2[1]) / 2); }
+    g.closePath();
+  }
+
+  ball(c, ball, squash, cap) {
+    const g = this.g, r = c.r; this.outline(c.x, c.y, r, ball, squash, cap); this.fillPaper(c.x, c.y, ball.angle);
+    const s = g.createRadialGradient(c.x - r * .35, c.y - r * .45, r * .7, c.x - r * .2, c.y - r * .25, r * 1.45);   // a very faint tone, not 3D shading
+    s.addColorStop(0, 'rgba(120,120,124,0)'); s.addColorStop(1, 'rgba(120,120,124,.10)'); g.fillStyle = s; g.fill();
+  }
+
+  body(b, w) {
+    const g = this.g, cs = b.centers(), t = w.time, top = cs.length - 1;
+    if (b.alive && !b.held) { const sway = Math.sin(t * 1.5 + b.id) * .8; for (let i = 1; i < cs.length; i++) cs[i].x += sway * i * .8; }
+    const cap = Math.min(.14, b.cap / 3600);
+    cs.forEach((c, i) => {
+      if (i) { g.save(); this.outline(cs[i - 1].x, cs[i - 1].y, cs[i - 1].r, b.balls[i - 1]); g.clip(); this.outline(c.x, c.y + c.r * .05, c.r * 1.005, b.balls[i]); g.fillStyle = 'rgba(110,110,114,.13)'; g.fill(); g.restore(); }
+      this.ball(c, b.balls[i], i ? 0 : b.squash, i === top && b.n > 1 ? cap : 0);
+    });
+    if (!b.alive) return;
+    this.arms(b, cs[1 - (b.n === 2 ? 1 : 0)], t); this.face(b, cs[top], t);
+  }
+
+  /** Two balls: arms on the body. Three: arms on the middle one. */
+  arms(b, c, t) {
+    const grow = b.n === 2 ? pop((b.stageAge - .12) / .45) : 1; if (grow <= 0) return;
+    const rise = b.n === 2 ? .30 : .02;
+    for (const s of [-1, 1]) {
+      let up = .40 + Math.sin(t * 1.4 + b.id + s) * .05;
+      if (b.held) up = .6 + Math.sin(t * 22 + s * 1.4) * .5; else if (b.wave > 0 && s === (b.look > 0 ? 1 : -1)) up = .95 + Math.sin(t * 13) * .38;
+      const y = -c.r * rise, x = Math.sqrt(c.r * c.r - y * y) * .90; this.twig(c.x + s * x, c.y + y, s, up, Math.min(46, 9 + c.r * .42) * grow, Math.max(2.2, Math.min(4.4, c.r * .075)));
+    }
+  }
+  twig(x, y, s, up, L, w) {
+    const g = this.g, dir = (a, l, ox, oy) => [ox + s * Math.cos(a) * l, oy - Math.sin(a) * l], wrist = dir(up, L * .72, x, y), mid = dir(up - .22, L * .38, x, y), f1 = dir(up + .85, L * .32, ...wrist), f2 = dir(up - .30, L * .32, ...wrist);
+    g.strokeStyle = TWIG; g.lineCap = g.lineJoin = 'round'; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(...mid, ...wrist); g.stroke();
+    g.lineWidth = w * .9; g.beginPath(); g.moveTo(...f1); g.lineTo(...wrist); g.lineTo(...f2); g.stroke();
+  }
+
+  face(b, h, t) {
+    const g = this.g, r = h.r, L = b.look, a = b.stageAge, eye = pop((a - .10) / .3), nose = pop((a - .28) / .35), scarf = b.n === 3 ? pop((a - .45) / .45) : 0;
+    if (scarf > 0) {                                                                             // the third ball adds a scarf
+      const [SCARF, SCARF_DARK] = SCARVES[b.hue * 3 | 0], y = h.y + r * .82, w = r * .72, th = r * .30, side = L > 0 ? -1 : 1, tx = h.x + side * w * .34, sw = Math.sin(t * 2 + b.id) * r * .04, len = r * .95 * scarf;
+      g.fillStyle = SCARF_DARK; g.beginPath(); g.moveTo(tx - r * .15, y); g.lineTo(tx + r * .16, y); g.lineTo(tx + r * .20 + sw, y + len); g.lineTo(tx - r * .10 + sw, y + len * 1.05); g.closePath(); g.fill();
+      const k = Math.min(1, scarf); g.fillStyle = SCARF; g.beginPath(); g.moveTo(h.x - w * k, y - th * .5); g.quadraticCurveTo(h.x, y + th * .4, h.x + w * k, y - th * .5); g.quadraticCurveTo(h.x + w * 1.1 * k, y, h.x + w * .97 * k, y + th * .45);
+      g.quadraticCurveTo(h.x, y + th * 1.4, h.x - w * .97 * k, y + th * .45); g.quadraticCurveTo(h.x - w * 1.1 * k, y, h.x - w * k, y - th * .5); g.fill();
+    }
+    const fx = h.x + L * r * .16, ey = h.y - r * .22, shut = b.blink < 0 ? .12 : 1; g.fillStyle = INK;
+    for (const s of [-1, 1]) { g.beginPath(); g.ellipse(fx + s * r * .29, ey, r * .080 * eye, r * .084 * eye * shut, 0, 0, TAU); g.fill(); }
+    if (nose > 0) {                                                                              // flat stubby carrot pointing sideways
+      const nx = fx - L * r * .10, ny = h.y + r * .06, l = L * r * .50 * nose, k = r * .092;
+      g.fillStyle = CARROT; g.beginPath(); g.moveTo(nx, ny - k); g.quadraticCurveTo(nx + l * .6, ny - k * .8, nx + l * .96, ny - k * .1); g.quadraticCurveTo(nx + l * 1.08, ny + k * .5, nx + l * .9, ny + k * .8);
+      g.quadraticCurveTo(nx + l * .4, ny + k * 1.25, nx, ny + k * .85); g.quadraticCurveTo(nx - L * r * .09, ny, nx, ny - k); g.fill();
+    }
+  }
+
+  clump(d) { this.outline(d.x, d.y, d.r, { seed: d.seed, angle: d.rot }); this.fillPaper(d.x, d.y, d.rot); }
+
+  /** Hand cursor: open while sweeping, closed while rolling. */
+  hand(p) {
+    if (p.hidden) return; const g = this.g, shut = p.closed; g.save(); g.translate(p.x, p.y); g.lineCap = g.lineJoin = 'round';
+    const path = () => {
+      g.beginPath();
+      if (shut) for (const x of [-6, -2, 2, 6]) { g.moveTo(x, -3); g.lineTo(x, 2); }
+      else { [[-5.5, -9, -4.5], [-1.8, -11.5, -1.5], [2, -11, 1.5], [5.6, -8, 4.5]].forEach(([x, y, b]) => { g.moveTo(b, 1); g.lineTo(x, y); }); }
+      g.moveTo(-5, 4); g.lineTo(shut ? -8 : -10.5, shut ? 2.5 : -.5); g.moveTo(-3, 5); g.lineTo(3.5, 5); g.moveTo(-2, 8); g.lineTo(3, 8);
+    };
+    g.strokeStyle = '#1b1b1b'; g.lineWidth = 7.4; path(); g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 4.4; path(); g.stroke();
+    g.fillStyle = '#fff'; g.fillRect(-4, 0, 8.5, 8); g.restore();
+  }
+}

@@ -1,0 +1,13 @@
+// Plays the whole tree part with a real mouse path: grow, wrap, hang, star, gift, spray, lights, finale. Open index.html?debug, then: (await import('/tests/manual/tree.js')).run()
+export async function run(shot = async () => {}) {
+  const A = __app, c = document.getElementById('scene'), k = innerHeight / 720, wait = s => new Promise(r => setTimeout(r, s * 1000)), out = {}, fps = () => { const f = A.stats.frames, t = performance.now(); A.stats.worst = 0; return () => Math.round((A.stats.frames - f) / (performance.now() - t) * 1000) + 'fps worst' + A.stats.worst.toFixed(0); };
+  const ev = (type, x, y, o = {}) => c.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', clientX: x * k, clientY: y * k, bubbles: true, ...o })), W = innerWidth / k;
+  const circle = async (x, y, turns) => { const t0 = performance.now(); for (;;) { const t = (performance.now() - t0) / 1000 * 1.5; if (t > turns) break; ev('pointermove', x + Math.cos(t * 6.283) * 80, y + Math.sin(t * 6.283) * 70); await new Promise(requestAnimationFrame); } };
+  const drag = async (x0, y0, x1, y1) => { ev('pointermove', x0, y0); await wait(.05); ev('pointerdown', x0, y0); await wait(.25); for (let i = 1; i <= 12; i++) { ev('pointermove', x0 + (x1 - x0) * i / 12, y0 + (y1 - y0) * i / 12); await new Promise(requestAnimationFrame); } await wait(.1); ev('pointerup', x1, y1); await wait(.12); };
+  let m = fps(); await circle(W / 2, 350, 2.6); await wait(1.2); out.grow = m(); await circle(W / 2, 400, 3); await wait(1); await shot('1');
+  m = fps(); for (const [x, y] of [[-60, 430], [50, 380], [-20, 500], [80, 520], [0, 330], [-95, 540]]) await drag(W * .2, 300, W / 2 + x, y); await drag(W / 2, 222, W / 2 + 5, 215); await drag(W / 2 + 150, 590, W / 2 + 110, 590); out.hang = m(); await shot('2');
+  await drag(W * .18, 300, W * .2, 340); ev('pointermove', W * .8, 300); for (const t of ['pointerdown', 'pointerup', 'pointerdown', 'pointerup']) ev(t, W * .8, 300); m = fps(); await wait(.45); await shot('3'); await wait(1.8); out.spray = m(); await shot('4');
+  for (const t of ['pointerdown', 'pointerup', 'pointerdown', 'pointerup']) ev(t, W / 2 + 10, 420); m = fps(); await wait(5); await shot('5'); await wait(2.4); await shot('6'); out.party = m();
+  out.state = { trees: A.decor.trees.map(t => [t.grow, t.toWrap, t.items.length, !!t.star]), front: A.decor.front.length, on: A.decor.on, bodies: A.world.bodies.length };
+  c.dispatchEvent(new WheelEvent('wheel', { deltaY: -500, cancelable: true })); A.stage.cam.turn(.8, .1); await wait(1); await shot('7'); A.stage.cam.reset(); A.stage.show = null; A.world.bodies.length = 0; const y = A.world.surface(400) - 5; await drag(260, y + 10, 620, y + 10); await wait(1.5); await shot('8'); return out;
+}
