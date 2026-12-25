@@ -5,6 +5,8 @@ export const C = {
   outside: 140,               // the layer runs this far past both sides of the screen, so its ends are never seen
   snow: { cell: 3, start: 72, min: 1.5, max: 150, softSlope: 1.25, hardSlope: 4.5, softRate: 0.05, smooth: 0.035, drift: 10, level: 0.14 /* slow long-range levelling, so heaps melt into the layer */ },
   flakes: { count: 170, area: 80, spread: 75, vMin: 17, vMax: 42, push: 95, reach: 240 /* how far a landing flake looks for a low spot */ },
+  // The writing fingertip: small slow curves must keep their shape, so it is never held back.
+  pen: { follow: 20, calm: 20, rest: 0, wake: 50, late: .06 },
   // Open hand: brush snow away.
   sweep: { r: 34, bite: 170, minSpeed: 110, lost: 0.55, pour: 9, ahead: 30, spread: 50 },
   // Closed hand: roll and carry.

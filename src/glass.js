@@ -35,7 +35,7 @@ export class Glass {
     for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
       const px = i * c - x0, py = j * c - y0, t = clamp((px * dx + py * dy) / L, 0, 1), d = Math.hypot(px - dx * t, py - dy * t); if (d > m) continue;
       const k = j * cols + i, on = clamp((r - d) / soft, 0, 1);
-      if (on > 0) { const v = wet[k] - G.max * (1 - on); if (v > 0) { wet[k] -= v; got += v; } if (oil) this.oil[k] = Math.max(this.oil[k], oil * on); }
+      if (on > 0) { const v = wet[k] - G.max * (1 - on); if (v > 0) { wet[k] -= v; got += v; } if (oil && (v > .05 || this.oil[k] > 0)) this.oil[k] = Math.max(this.oil[k], oil * on); }
       else if (d > r && wet[k] > .2) wet[k] = Math.min(G.max * 1.1, wet[k] + bead * (1 - (d - r) / 6) * .12);
     }
     return got;

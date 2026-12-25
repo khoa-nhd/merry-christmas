@@ -18,8 +18,8 @@ export function reading(o, p) {
   o.nx = p.x; o.ny = p.y; o.at = p.at; o.age = p.late || 0;
 }
 export const glider = p => ({ x: p.x, y: p.y, nx: p.x, ny: p.y, vx: 0, vy: 0, at: p.at, age: p.late || 0 });
-export function glide(o, dt) {
-  o.age += dt; o.kx ||= new Axis(o.nx); o.ky ||= new Axis(o.ny); const H = C.hand, { kx, ky } = o, d = Math.min(H.late, o.age), m = clamp((Math.hypot(kx.v, ky.v) - H.rest) / H.wake, 0, 1), live = m * m * (3 - 2 * m);   // a resting hand is held still
+export function glide(o, dt, how) {
+  o.age += dt; o.kx ||= new Axis(o.nx); o.ky ||= new Axis(o.ny); const H = how ? { ...C.hand, ...how } : C.hand, { kx, ky } = o, d = Math.min(H.late, o.age), m = clamp((Math.hypot(kx.v, ky.v) - H.rest) / H.wake, 0, 1), live = m * m * (3 - 2 * m);   // a resting hand is held still
   const w = H.calm + (H.follow - H.calm) * live, on = live * Math.exp(-o.age / H.damp), gx = kx.x + (kx.after(d) - kx.x) * live, gy = ky.x + (ky.after(d) - ky.x) * live;
   o.vx += (w * w * (gx - o.x) + 2 * w * (kx.v * on - o.vx)) * dt; o.vy += (w * w * (gy - o.y) + 2 * w * (ky.v * on - o.vy)) * dt; o.x += o.vx * dt; o.y += o.vy * dt;
 }
