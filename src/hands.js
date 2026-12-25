@@ -21,7 +21,7 @@ export class HandCamera {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 }, facingMode: 'user' }, audio: false });
     this.stream = stream; this.video.srcObject = stream; await this.video.play();
     try { await this.load(); } catch (e) { this.stop(); throw e; }
-    this.loop(); this.loadFace();
+    this.direct() || this.loop(); this.loadFace();
   }
   /** The mouth comes second: hands never wait for it, and still work without it. */
   loadFace() {
@@ -51,12 +51,19 @@ export class HandCamera {
         };
       };
       const f = this.flow = new Worker(new URL('./flow-worker.js', import.meta.url), { type: 'module', name: 'flow' }); this.flowBusy = false; f.onerror = e => { console.warn('flow', e.message); this.flow = null; };      // without it the finders do it alone
-      f.onmessage = ({ data }) => { this.flowBusy = false; if (data.warn) console.warn('flow', data.warn); if (!this.stream) return; this.flowMs = (this.flowMs || data.ms) * .9 + data.ms * .1; this.flowKind = data.kind; this.onHands(this.tracks.moved(data.moves, data.at / 1000)); if (this.flowed !== this.frame) this.follow(); };
+      f.onmessage = ({ data }) => { if (data.pic) return this.arrive(data.pic, data.at); if (data.lost) { console.warn('camera stream', data.lost); return this.indirect(); } this.flowBusy = false; if (data.warn) console.warn('flow', data.warn); if (!this.stream) return; this.flowMs = (this.flowMs || data.ms) * .9 + data.ms * .1; this.flowKind = data.kind; this.onHands(this.tracks.moved(data.moves, data.at / 1000)); if (this.flowed !== this.frame) this.follow(); };
       hire(0, 'track', crew.men[0]); hire(1, 'track', crew.men[1]); hire(2, 'scout', crew.scout);
     });
   }
+  /** The flow reads the camera itself, where the browser can do that, and hands each picture on. */
+  direct() {
+    if (!this.flow || !self.MediaStreamTrackProcessor) return false; try { const readable = new MediaStreamTrackProcessor({ track: this.stream.getVideoTracks()[0], maxBufferSize: 2 }).readable; this.flow.postMessage({ stream: readable, page: performance.now() }, [readable]); } catch (e) { console.warn('camera stream', e); return false; }
+    this.straight = true; const S = this.stream; setTimeout(() => { if (this.stream === S && !this.pic) this.indirect(); }, 3000); return true;
+  }
+  indirect() { if (!this.straight || !this.stream) return; this.straight = false; this.pic?.close(); this.pic = null; this.flowBusy = false; this.loop(); }
+  arrive(pic, at) { if (!this.straight || !this.stream) return pic.close(); this.pic?.close(); this.pic = pic; this.frameAt = at; this.frame++; this.count.cam++; this.follow(); this.look(); if (!document.hidden) this.lookFace(this.video); }
   /** Every picture goes past the flow, hand or no hand, so it knows the last half second when one turns up. */
-  follow() { if (!this.flow || this.flowBusy || !this.video.videoWidth || document.hidden) return; this.flowBusy = true; this.flowed = this.frame; const at = this.frameAt; try { const image = new VideoFrame(this.video, { timestamp: at * 1000 }); this.flow.postMessage({ image, at, points: this.tracks.points() }, [image]); } catch (e) { this.flowBusy = false; this.flow = null; } }
+  follow() { if (!this.flow || this.flowBusy || !this.video.videoWidth || document.hidden) return; this.flowBusy = true; this.flowed = this.frame; const at = this.frameAt; if (this.straight) return this.flow.postMessage({ points: this.tracks.points(), page: performance.now() }); try { const image = new VideoFrame(this.video, { timestamp: at * 1000 }); this.flow.postMessage({ image, at, points: this.tracks.points() }, [image]); } catch (e) { this.flowBusy = false; this.flow = null; } }
   /** Give the newest picture to whoever has nothing to do. */
   look() {
     const v = this.video, W = v.videoWidth, H = v.videoHeight, { crew, tracks: T } = this; if (!this.stream || !W || document.hidden || !this.frame) return; this.aspect = W / H; const at = this.frameAt;
@@ -65,7 +72,7 @@ export class HandCamera {
   }
   async give(i, cut, at, id, failed) {
     const v = this.video; cut = { ...cut, x: Math.round(cut.x), y: Math.round(cut.y), w: Math.round(cut.w), h: Math.round(cut.h), W: v.videoWidth, H: v.videoHeight };
-    try { const image = self.VideoFrame ? new VideoFrame(v, { timestamp: at * 1000 }) : await createImageBitmap(v); this.workers[i].postMessage({ image, at, id, cut }, [image]); } catch (e) { failed(); }
+    try { const image = this.pic ? this.pic.clone() : self.VideoFrame ? new VideoFrame(v, { timestamp: at * 1000 }) : await createImageBitmap(v); this.workers[i].postMessage({ image, at, id, cut }, [image]); } catch (e) { failed(); }
   }
   loop() {
     const v = this.video, tick = (now, meta) => { if (!this.stream) return; const t = performance.now(), shot = meta?.captureTime;      // when the camera took it, not when we got round to it
@@ -77,5 +84,5 @@ export class HandCamera {
   check(secs) { const c = this.count, n = this.tracks.tracks.length; this.count = { cam: 0, reads: 0, lag: 0 }; return this.health = { cam: c.cam / secs, reads: n ? c.reads / secs / n : 99, ms: this.ms, lag: c.reads ? c.lag / c.reads : 0 }; }
   /** Webcams often manage their full speed only in a smaller picture. */
   async smaller() { try { await this.stream?.getVideoTracks()[0].applyConstraints({ width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 60 } }); } catch (e) { console.warn(e); } }
-  stop() { this.mouth.reset(); this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; this.workers?.forEach(w => w.terminate()); this.flow?.terminate(); this.flow = null; this.faceWorker?.terminate(); this.video.srcObject = null; }
+  stop() { this.pic?.close(); this.pic = null; this.straight = false; this.mouth.reset(); this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; this.workers?.forEach(w => w.terminate()); this.flow?.terminate(); this.flow = null; this.faceWorker?.terminate(); this.video.srcObject = null; }
 }

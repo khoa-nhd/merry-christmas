@@ -48,7 +48,7 @@ export class HandTracks {
   busy() { return this.tracks.some(t => Math.hypot(t.vx, t.vy) > .25 || t.miss); }
   list(now) {
     this.tracks = this.tracks.filter(t => (!t.miss || t.miss < 3 || now - t.at < (t.sure && now - this.flowing < .3 && Math.hypot(t.vx, t.vy) > .3 && !atEdge(t, EDGE.start) ? 1 : LOST)) && !(t.at - t.edge > EDGE.after));
-    return this.tracks.map(t => { const p = t.palm.now, q = t.tip.now, { closed, fist, point, two, open } = t.pose, tip = { x: q.x, y: q.y }; t.x = p.x; t.y = p.y; return { id: t.id, x: p.x, y: p.y, at: p.at, palm: open > 2 && !closed, closed, fist: closed && fist, point, two, tip, rawX: p.x, rawY: p.y, rawTip: tip }; });
+    return this.tracks.map(t => { const p = t.palm.now, q = t.tip.now, { closed, fist, point, two, open } = t.pose, tip = { x: q.x, y: q.y }; t.x = p.x; t.y = p.y; return { id: t.id, x: p.x, y: p.y, at: p.at, palm: open > 2 && !closed, closed, fist: closed && fist, point, two, tip, rawX: p.x, rawY: p.y, rawTip: tip, fix: t.palm.fix, fixTip: t.tip.fix }; });
   }
   /** The square to search for a hand at a given moment, in fractions of the picture's height: where it is going, with room around it. */
   cut(id, now, aspect) {

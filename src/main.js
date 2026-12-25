@@ -44,18 +44,18 @@ const placeVideo = () => { if (!video.videoWidth) return; box = videoBox(video.v
 const showHands = list => {
   if (!box) return; for (const h of hands) if (!list.some(n => n.id === h.id)) { skyHands.delete(h.id); decor.leave(h.id); world.setPointer(h.id, null); glass.handGone(h.id); rings.delete(h.id); }
   const spot = q => toWorld(box.left + (1 - q.x) * box.w, box.top + q.y * box.h);
-  const now = performance.now() / 1000;
+  const now = performance.now() / 1000, k = C.H / innerHeight, moved = f => f && ({ x: -f.x * box.w * k, y: f.y * box.h * k });
   for (const h of list) {
     const late = now - h.at + .012;                                              // the picture was already this old when the answer came
     const tip = spot(h.tip), pen = h.point && !h.closed && tip.y < world.surface(tip.x) - 10; h.pen = pen ? { x: tip.x + world.margin, y: tip.y } : null;     // one finger over the glass writes; down in the snow it is a hand like any other
     if (!pen) glass.pen(h.id, null); if (pen) wrote.set(h.id, now); h.wipes = h.palm && now - (wrote.get(h.id) ?? -9) > .5;      // straight after writing, a hand must be clearly open for a while before it wipes
-    { let o = rings.get(h.id); const r = spot(h.rawTip), q = { x: r.x + world.margin, y: r.y, at: h.at, late }; if (!o) rings.set(h.id, o = glider(q, camera.flow ? C.pen : null)); else if (o.at !== h.at) reading(o, q); o.pen = !!pen; }
+    { let o = rings.get(h.id); const r = spot(h.rawTip), q = { x: r.x + world.margin, y: r.y, at: h.at, late, fix: moved(h.fixTip) }; if (!o) rings.set(h.id, o = glider(q, camera.flow ? C.pen : null)); else reading(o, q); o.pen = !!pen; }
 
     // a hand that closes in the free air belongs to the trees until it opens; a fist lowered into the snow turns back to rolling
     const at = spot(h), s = skyHands.get(h.id) || {}, sx = at.x + world.margin, tipAt = spot(h.rawTip); if (h.closed && !s.closed) { s.grip = world.pointers.get(h.id)?.held || !(freeAir(sx, at.y) || thingAt(tipAt.x + world.margin, tipAt.y)) ? 'snow' : 'air'; }
     if (!h.closed) { s.hold = s.grip === 'air' && s.closed && !s.fist; s.grip = null; } else if (s.grip === 'air' && h.fist && at.y > world.surface(at.x) - 12) { s.grip = 'snow'; decor.cancel(h.id); }
     s.closed = h.closed; s.fist = h.fist; s.point = h.point && !h.closed; s.two = h.two; s.palm = h.palm; skyHands.set(h.id, s); const up = s.grip === 'air';
-    world.setPointer(h.id, { ...spot({ x: h.rawX, y: h.rawY }), idle: pen || up, hidden: pen || up && !h.fist, closed: h.closed && !up, at: h.at, late, follow: C.hand.follow, how: camera.flow ? C.sure : null });
+    world.setPointer(h.id, { ...spot({ x: h.rawX, y: h.rawY }), fix: moved(h.fix), idle: pen || up, hidden: pen || up && !h.fist, closed: h.closed && !up, at: h.at, late, follow: C.hand.follow, how: camera.flow ? C.sure : null });
   }
   hands = list;
 };

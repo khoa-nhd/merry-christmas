@@ -14,11 +14,14 @@ export class Axis {
   after(d) { const { tau, damp } = this.how, e = Math.exp(-d / tau), f = Math.exp(-d / damp); return this.x + this.v * damp * (1 - f) + this.a * (tau * d - tau * tau * (1 - e)) * f; }
 }
 export function reading(o, p) {
-  const gap = clamp(p.at === undefined ? o.age : p.at - o.at, .004, .4); o.kx ||= new Axis(o.nx, o.how); o.ky ||= new Axis(o.ny, o.how); o.kx.read(p.x, gap); o.ky.read(p.y, gap);
+  o.kx ||= new Axis(o.nx, o.how); o.ky ||= new Axis(o.ny, o.how);
+  if (p.fix) { if (o.fix) { o.kx.x += p.fix.x - o.fix.x; o.ky.x += p.fix.y - o.fix.y; } o.fix = p.fix; }                  // it was found to be elsewhere all along: go there, but that says nothing about its speed
+  if (p.at !== undefined && p.at === o.at) return;
+  const gap = clamp(p.at === undefined ? o.age : p.at - o.at, .004, .4); o.kx.read(p.x, gap); o.ky.read(p.y, gap);
   o.nx = p.x; o.ny = p.y; o.at = p.at; o.age = p.late || 0;
 }
 /** how: numbers that differ from C.hand. */
-export const glider = (p, how) => ({ how: how ? { ...C.hand, ...how } : C.hand, x: p.x, y: p.y, nx: p.x, ny: p.y, vx: 0, vy: 0, at: p.at, age: p.late || 0 });
+export const glider = (p, how) => ({ how: how ? { ...C.hand, ...how } : C.hand, x: p.x, y: p.y, nx: p.x, ny: p.y, vx: 0, vy: 0, at: p.at, age: p.late || 0, fix: p.fix });
 export function glide(o, dt) {
   o.age += dt; o.kx ||= new Axis(o.nx, o.how); o.ky ||= new Axis(o.ny, o.how); const H = o.how || C.hand, { kx, ky } = o, d = Math.min(H.late, o.age), m = clamp((Math.hypot(kx.v, ky.v) - H.rest) / H.wake, 0, 1), live = m * m * (3 - 2 * m);   // a resting hand is held still
   const w = H.calm + (H.follow - H.calm) * live, on = live * Math.exp(-o.age / H.damp), gx = kx.x + (kx.after(d) - kx.x) * live, gy = ky.x + (ky.after(d) - ky.x) * live;

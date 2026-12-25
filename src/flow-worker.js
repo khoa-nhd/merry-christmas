@@ -10,13 +10,26 @@ async function planes(f, w, h) {
       if (nv) { const p = L[1].offset + c * L[1].stride + cx * 2; out[o + 1] = raw[p]; out[o + 2] = raw[p + 1]; } else { out[o + 1] = raw[L[1].offset + c * L[1].stride + cx]; out[o + 2] = raw[L[2].offset + c * L[2].stride + cx]; } } }
   return out;
 }
-onmessage = async ({ data: { image, at, points } }) => {
-  const t = performance.now(), moves = []; let read = 0;
+async function keep(image, at) {
+  const t = performance.now(), w = FLOW.w, h = Math.round(w * (image.displayHeight || image.height) / (image.displayWidth || image.width)); if (tall !== h) { tall = h; canvas = null; past.length = 0; }
+  let px = await planes(image, w, h).catch(() => null); if (!px) { if (!canvas) { canvas = new OffscreenCanvas(w, h); g = canvas.getContext('2d', { willReadFrequently: true }); } g.drawImage(image, 0, 0, w, h); px = g.getImageData(0, 0, w, h).data; } const kind = canvas ? 'draw' : 'planes'; if (past.kind !== kind) { past.kind = kind; past.length = 0; }
+  if (!same(past.at(-1)?.px, px)) past.push({ at, px }); if (past.length > 16) past.shift(); image.close(); return performance.now() - t;
+}
+const answer = (points, at, read) => { const t = performance.now(), moves = past.length ? follow(past, points, FLOW.w, tall) : []; postMessage({ at, moves, ms: performance.now() - t + read, read, kind: past.kind }); };
+let busy = Promise.resolve(0), newest = 0, ahead = 1e18;
+/** Pictures straight from the camera: they arrive sooner than through the page, and none is passed over. The camera's own stamps say when each was taken; page: the page's clock now. */
+async function drink(stream) {
+  const r = stream.getReader(); let off = 1e18, seen = 0;
   try {
-    const w = FLOW.w, h = Math.round(w * (image.displayHeight || image.height) / (image.displayWidth || image.width)); if (tall !== h) { tall = h; canvas = null; past.length = 0; }
-    let px = await planes(image, w, h).catch(() => null); if (!px) { if (!canvas) { canvas = new OffscreenCanvas(w, h); g = canvas.getContext('2d', { willReadFrequently: true }); } g.drawImage(image, 0, 0, w, h); px = g.getImageData(0, 0, w, h).data; } const kind = canvas ? 'draw' : 'planes'; if (past.kind !== kind) { past.kind = kind; past.length = 0; }
-    if (!same(past.at(-1)?.px, px)) past.push({ at, px }); read = performance.now() - t; if (past.length > 16) past.shift();
-    moves.push(...follow(past, points, w, h));
-  } catch (e) { postMessage({ at, moves: [], warn: String(e), ms: 0 }); image.close?.(); return; }
-  image.close(); postMessage({ at, moves, ms: performance.now() - t, read, kind: past.kind });
+    for (;;) {
+      const { value: f, done } = await r.read(); if (done) return; const now = performance.now() - ahead, t = f.timestamp / 1000; if (now - t < off || Math.abs(now - t - off) > 1500) off = now - t; else off += .002;      // the quickest delivery so far shows how the two clocks compare; the creep allows for drift
+      const at = newest = Math.max(newest + 1, t + off - 3); let copy = null; try { copy = f.clone(); } catch {} if (copy) postMessage({ pic: copy, at }, [copy]); seen++; busy = keep(f, at).catch(e => { f.close(); postMessage({ lost: String(e) }); return 0; }); await busy;
+    }
+  } catch (e) { postMessage({ lost: String(e) }); }
+}
+onmessage = async ({ data: { image, at, points, stream, page } }) => {
+  if (page !== undefined) ahead = Math.min(ahead + .002, performance.now() - page);
+  if (stream) return drink(stream);
+  try { if (image) { const read = await keep(image, at); answer(points, at, read); } else { const read = await busy; answer(points, newest, read); } }
+  catch (e) { postMessage({ at: at || newest, moves: [], warn: String(e), ms: 0 }); }
 };
