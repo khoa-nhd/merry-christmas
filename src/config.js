@@ -14,7 +14,7 @@ export const C = {
     overlap: 0.79, sink: 0.10, sinkMan: 0.24, bury: 0.75, friction: 5, bounce: 0.18, breakAt: 820,
   },
   // The camera reads a hand about 20 times a second, unevenly, and we draw 60. Between readings the hand keeps gliding the way it was going.
-  hand: { q: 3000, tau: .2, shake: 3, damp: .15, late: .16, follow: 22, calm: 6, rest: 40, wake: 160 },
+  hand: { q: 3000, tau: .2, shake: 3, damp: .15, late: .16, follow: 26, calm: 6, rest: 40, wake: 160 },
   // Breath on the glass. Sizes in virtual pixels, `wet` runs from 0 to max.
   glass: { cell: 3, rMin: 45, rMax: 250, widen: 1.5, rate: 1.7, max: 1.35, dry: .022, dryThin: .05, finger: 9, palm: 48, swipe: 520, drips: 12 },
   // How wide the mouth must be: gap / mouth width, and gap / face height. Talking and smiling stay below it.

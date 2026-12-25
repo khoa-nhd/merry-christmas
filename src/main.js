@@ -122,7 +122,7 @@ function keepUp(now) {
   if (!camera.stream || !document.body.classList.contains('live') || document.hidden) { checked = now; camera.check(1); slowCam = slowRead = 0; return; }
   const secs = (now - checked) / 1000; if (secs < 2) return; checked = now; const h = camera.check(secs);
   if (readout) readout.textContent = `camera ${h.cam.toFixed(0)}/s  hands ${h.reads.toFixed(0)}/s  detect ${h.ms.toFixed(0)}ms  delay ${h.lag.toFixed(0)}ms  drawing ${(stats.frames - (keepUp.f || 0)) / secs | 0}/s  ${video.videoWidth}x${video.videoHeight}${camera.light ? '  light' : ''}`; keepUp.f = stats.frames;
-  slowCam = h.cam < 20 ? slowCam + 1 : 0; slowRead = h.cam >= 12 && h.reads < Math.min(h.cam, 25) * .65 ? slowRead + 1 : 0;
+  slowCam = h.cam < 20 ? slowCam + 1 : 0; slowRead = h.cam >= 12 && h.reads < 9 ? slowRead + 1 : 0;
   if (slowCam >= 2) { slowCam = 0; if (!shrunk) { shrunk = true; camera.smaller(); } else if (!told.has('dark')) { told.add('dark'); say(HINT.dark); } }
   if (slowRead >= 2 && !camera.light) { camera.light = true; view.cap = 1; view.resize(); stage.resize(view.W, .8); }                 // give the graphics card back to the hands
 }

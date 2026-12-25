@@ -1,0 +1,16 @@
+// Measures the hand tracking with a real camera: only times and positions, never a picture. Loaded by tools/serve.py for ?debug&record.
+const wait = ms => new Promise(r => setTimeout(r, ms)); while (!window.__app) await wait(50);
+const A = window.__app, cam = A.camera, now = () => performance.now(), r1 = v => v === undefined || v === null ? null : Math.round(v * 1e5) / 1e5, log = { frames: [], answers: [], shown: [], steps: [] };
+const box = document.body.appendChild(document.createElement('div')); box.style.cssText = 'position:fixed;left:50%;top:27%;transform:translateX(-50%);z-index:99;background:#fff;color:#111;font:600 26px/1.35 system-ui;padding:16px 26px;border-radius:12px;text-align:center;max-width:80vw;pointer-events:none';
+const say = t => { box.textContent = t; }; document.getElementById('guide')?.close(); say('Bấm nút "Play with your hands" ở trên rồi cho phép camera');
+while (!cam.stream || !cam.workers || !document.body.classList.contains('live')) await wait(100);
+let on = false; const v = cam.video, tick = (t, m) => { if (on) log.frames.push([r1(t), r1(m.captureTime), r1(m.presentationTime), m.presentedFrames, r1(m.expectedDisplayTime), r1(m.mediaTime)]); v.requestVideoFrameCallback(tick); }; v.requestVideoFrameCallback(tick);
+cam.workers.forEach((w, i) => { const f = w.onmessage; w.onmessage = e => { const d = e.data, t = now(); f(e); if (on && d.hands) log.answers.push([r1(t), i, r1(d.at), r1(d.ms), d.id, d.hands.map(h => [5, 9, 13, 17].reduce((s, k) => [s[0] + h[k].x / 4, s[1] + h[k].y / 4], [0, 0]).map(r1).concat(r1(h[8].x), r1(h[8].y))), cam.tracks.tracks.map(q => [q.id, r1(q.rx), r1(q.ry), q.miss, q.pinch ? 1 : 0, q.point ? 1 : 0, r1(q.span)])]); }; });
+const draw = t => { if (on) log.shown.push([r1(t), r1(now()), [...A.world.pointers.values()].filter(p => p.follow).map(p => [p.id, r1(p.x), r1(p.y), p.hidden ? 1 : 0, p.closed ? 1 : 0, p.idle ? 1 : 0])]); requestAnimationFrame(draw); }; requestAnimationFrame(draw);
+say('Đưa một bàn tay mở vào giữa hình'); while (!cam.tracks.tracks.length) await wait(100); await wait(1200);
+for (const [name, text, secs] of [['still', 'Giữ tay mở, đứng yên', 5], ['slow', 'Đưa tay qua lại CHẬM', 8], ['fast', 'Đưa tay qua lại NHANH', 6], ['fist', 'Nắm tay lại, đưa qua lại', 7], ['point', 'Giơ một ngón, vẽ vòng tròn', 7]]) {
+  for (let k = 2; k > 0; k--) { say(text + ' … ' + k); await wait(800); } on = true; log.steps.push([name, r1(now())]); for (let k = secs; k > 0; k--) { say(text + ' (' + k + ')'); await wait(1000); } log.steps.push(['end', r1(now())]); on = false;
+}
+const s = v.srcObject.getVideoTracks()[0].getSettings(), gl = document.createElement('canvas').getContext('webgl2'), x = gl?.getExtension('WEBGL_debug_renderer_info');
+Object.assign(log, { camera: { width: s.width, height: s.height, frameRate: s.frameRate }, cores: navigator.hardwareConcurrency, dpr: devicePixelRatio, size: [innerWidth, innerHeight], gpu: x && gl.getParameter(x.UNMASKED_RENDERER_WEBGL), stats: { ...A.stats }, light: !!cam.light });
+say('Đang lưu…'); const ok = await fetch('/hands-log', { method: 'POST', body: JSON.stringify(log) }).then(r => r.ok, () => false); say(ok ? 'Xong! Quay lại nhắn Claude là "xong".' : 'Không lưu được, nhắn Claude giúp nhé.');

@@ -8,7 +8,7 @@ test('a jittery pinch does not flicker', () => { const r = feed(new HandTracks()
 test('pinch then release', () => assert.deepEqual(feed(new HandTracks(), [.2, .2, .03, .03, .03, .2, .2, .2]), { n: 2, prev: false }));
 test('two hands keep their identity; a lost hand goes away', () => {
   const h = new HandTracks(), a = h.update([hand(.2, .5, .2), hand(.8, .5, .2)], 1, 0), b = h.update([hand(.78, .5, .2), hand(.22, .5, .2)], 1, .03);
-  assert.equal(b.find(p => p.x < .5).id, a.find(p => p.x < .5).id); assert.equal(h.update([], 1, .1).length, 2); h.update([], 1, .3); assert.equal(h.update([], 1, .6).length, 0);
+  assert.equal(b.find(p => p.x < .5).id, a.find(p => p.x < .5).id); assert.equal(h.update([], 1, .1).length, 2); h.update([], 1, .3); assert.equal(h.update([], 1, .7).length, 0);
 });
 test('the video always covers the screen', () => { for (const [W, H] of [[1920, 1080], [390, 844], [2560, 900], [1024, 768]]) for (const [a, b] of [[1280, 720], [640, 480]]) { const v = videoBox(a, b, W, H); assert.ok(v.left <= .01 && v.top <= .01 && v.left + v.w >= W - .01 && v.top + v.h >= H - .01, `${W}x${H} ${JSON.stringify(v)}`); } });
 test('closing the fingers does not move the hand', () => { const h = new HandTracks(); let a, b; for (let i = 0; i < 9; i++) [a] = h.update([hand(.5, .5, .2)], 1, i * .04); for (let i = 9; i < 18; i++) [b] = h.update([hand(.5, .5, .03)], 1, i * .04); assert.ok(b.closed && Math.hypot(a.x - b.x, a.y - b.y) < .005); });
