@@ -8,7 +8,8 @@ function frost() {                                                              
   return c;
 }
 export class GlassView {
-  constructor(cv) { this.cv = cv; this.g = cv.getContext('2d'); this.frost = this.g.createPattern(frost(), 'repeat'); this.a = canvas(1, 1); this.b = canvas(1, 1); this.clear = true; this.at = 0; }
+  constructor(cv) { this.cv = cv; this.g = cv.getContext('2d'); this.a = canvas(1, 1); this.b = canvas(1, 1); this.clear = true; this.at = 0; }
+  prepare() { this.frost ||= this.g.createPattern(frost(), 'repeat'); }
   resize(W) { const h = Math.min(800, this.cv.clientHeight); this.cv.height = h; this.cv.width = Math.round(h * W / C.H); this.k = h / C.H; this.W = W; this.a.width = Math.round(W / 8); this.a.height = 90; this.b.width = Math.round(W / 16); this.b.height = 45; }
   /** Everything soft is mixed in one small canvas, and only the misted part of the screen is painted: hand tracking needs the graphics card too.
    *  back(g, w, h) paints the camera picture and the snow into a small canvas. */
@@ -26,9 +27,9 @@ export class GlassView {
       if (x1 >= x0) {
         const bw = x1 - x0 + 1, bh = y1 - y0 + 1, m = this.mix.getContext('2d'), s = G.cell * this.k; this.mask.getContext('2d').putImageData(this.img, 0, 0, x0, y0, bw, bh);
         m.globalCompositeOperation = 'copy'; m.drawImage(this.b, x0 / cols * this.b.width, y0 / rows * this.b.height, bw / cols * this.b.width, bh / rows * this.b.height, x0, y0, bw, bh);
-        m.globalCompositeOperation = 'source-atop'; m.fillStyle = 'rgba(206,217,225,.50)'; m.fillRect(x0, y0, bw, bh); m.globalCompositeOperation = 'destination-in'; m.drawImage(this.mask, x0, y0, bw, bh, x0, y0, bw, bh);
+        m.globalCompositeOperation = 'source-atop'; m.fillStyle = 'rgba(196,212,230,.42)'; m.fillRect(x0, y0, bw, bh); m.globalCompositeOperation = 'destination-in'; m.drawImage(this.mask, x0, y0, bw, bh, x0, y0, bw, bh);
         g.imageSmoothingEnabled = true; g.drawImage(this.mix, x0, y0, bw, bh, (x0 - .5) * s, (y0 - .5) * s, bw * s, bh * s);
-        g.globalCompositeOperation = 'source-atop'; g.fillStyle = this.frost; g.fillRect(x0 * s, y0 * s, bw * s, bh * s); g.globalCompositeOperation = 'source-over';
+        g.globalCompositeOperation = 'source-atop'; this.prepare(); g.fillStyle = this.frost; g.fillRect(x0 * s, y0 * s, bw * s, bh * s); g.globalCompositeOperation = 'source-over';
       }
     }
     g.setTransform(this.k, 0, 0, this.k, 0, 0);

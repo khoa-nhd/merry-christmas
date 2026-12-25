@@ -4,7 +4,7 @@ A Christmas scene you play with your hands, in front of a webcam. A mouse or a t
 
 **Play: https://khoa-nhd.github.io/merry-christmas/**
 
-Roll the snow into snowmen, breathe on the glass and write in the mist, wind your hand round and round to grow a tree and wrap it in lights, hold up two fingers for hearts, stars and a reindeer. The Guide button on the page shows every move.
+Roll the snow into snowmen, breathe on the glass and write in the mist, wind your hand round and round to grow a tree and wrap it in lights, hold up two fingers for hearts, stars and a reindeer. Clap to light the tree: fireworks, paper lanterns and a small train follow. Raise both hands for Father Christmas. The Guide button on the page shows every move.
 
 The camera picture is processed in your browser and is never sent anywhere.
 

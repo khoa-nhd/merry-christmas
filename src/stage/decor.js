@@ -4,7 +4,7 @@ import { gather, flung } from '../glide.js';
 import { TREE, reach, onTree, THINGS, HANG, GIFTS, STAR } from './shapes.js';
 /** The rules of play in the air: grow trees, hang things, lights, sprays, zoom. Positions are screen pixels at 720 tall; no drawing here.
  *  Tell it about every hand each frame with hand(id, {x, y, closed, fist, point, air}); `air` is false while the hand is busy with snow or mist. */
-export const D = { trees: 1, size: .88, hold: .45, throwAt: 800, turns: 2, wrapTurns: 2.5, reachX: 260, whole: .97, front: 36, onTree: 60, clapNear: 190, clapSpeed: 520, spray: 13, finale: 5, show: 17, again: 60, raise: .8, high: 330, ready: .7, both: .5 };
+export const D = { trees: 1, size: .88, hold: .45, throwAt: 800, turns: 2, wrapTurns: 2.5, reachX: 260, whole: .97, front: 36, onTree: 60, clapNear: 190, clapSpeed: 520, spray: 13, finale: 5, show: 17, again: 60, raise: .8, high: 330, ready: .7, both: .5, calm: 1.1, iceAgain: 8 };
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = t => t * t * (3 - 2 * t), wrap = a => a - TAU * Math.round(a / TAU);
 /** Adds `d` of height to the built part lo..hi: first towards the hand at `t`, the rest on both sides (`up` of it upward), and what meets the foot or the tip goes the other way. */
 function spread(lo, hi, d, t, up = .5) {
@@ -28,7 +28,7 @@ export class Circler {
 }
 
 export class Decor {
-  constructor(cam, W, rnd = Math.random) { this.cam = cam; this.W = W; this.rnd = rnd; this.trees = []; this.giants = []; this.turnOf = 0; this.front = []; this.hands = new Map(); this.events = []; this.on = false; this.next = 0; this.time = 0; this.view = null; this.gone = []; this.clapped = -9; this.pair = null; this.rings = new Map(); }
+  constructor(cam, W, rnd = Math.random) { this.cam = cam; this.W = W; this.rnd = rnd; this.trees = []; this.giants = []; this.turnOf = 0; this.front = []; this.hands = new Map(); this.events = []; this.on = false; this.next = 0; this.time = 0; this.view = null; this.gone = []; this.clapped = -9; this.pair = null; this.rings = new Map(); this.ice = []; }
   say(type, x, extra) { this.events.push({ type, x, ...extra }); }
 
   // ---------- where things are ----------
@@ -45,9 +45,9 @@ export class Decor {
     if (h.closed && !m.was) this.close(m, h); if (!h.closed && m.was) this.open(m);
   }
   /** Is this hand holding something of ours, so the snow should leave it alone? */
-  cancel(id) { const m = this.hands.get(id); if (m) { this.letGo(m); m.mode = null; m.held = null; } }
+  cancel(id) { const m = this.hands.get(id); if (m) { this.letGo(m); if (m.held) this.drop(m); m.mode = null; } }
   busy(id) { const m = this.hands.get(id); return !!m && (!!m.held || !!m.carry || m.mode === 'fist' || m.mode === 'zoom'); }
-  leave(id) { const m = this.hands.get(id); if (!m) return; for (const o of this.hands.values()) if (o !== m) this.clapCheck(m, o, 60); this.letGo(m); if (m.held) this.drop(m); this.hands.delete(id); }
+  leave(id, thrown = false) { const m = this.hands.get(id); if (!m) return; for (const o of this.hands.values()) if (o !== m) this.clapCheck(m, o, 60); this.letGo(m, thrown); if (m.held) this.drop(m); this.hands.delete(id); }
   close(m, h) {
     m.mode = null; m.age = 0; if (!h.air) return; const on = this.front.findLast?.(i => Math.hypot(i.x - m.x, i.y - m.y) < i.r + 16);
     const big = !on && this.giantAt(m.x, m.y); if (h.fist && !on && !big) { m.mode = 'fist'; m.charge = 0; return; }
@@ -113,6 +113,18 @@ export class Decor {
   /** Left half drawn: most of one finishes itself, a small beginning fades away. */
   ripen(t, dt, done) { t.idle += dt; if (t.to < 1 && t.idle > .9) { if (t.to > .35) t.to = Math.min(1, t.to + dt * .5); else { t.to = 0; t.dying = true; } if (t.to === 1) done(this.cam.project((t.at || t).x, 0, (t.at || t).z).x); } }
 
+  // ---------- ice crystals ----------
+  /** An open hand held still in the free air: now and then a crystal grows above it, each time another one. Moved away, it lets go of the crystal, which sinks turning into the snow. */
+  stepIce(dt, surface) {
+    for (const m of this.hands.values()) {
+      const still = !m.mouse && m.air && m.palm && !m.closed && !m.two && !m.point && !this.rings.has(m.id) && Math.hypot(m.vx || 0, m.vy || 0) < (m.ice ? 150 : 75) && (m.ice || !this.treeAt(m.x, m.y) && !this.giantAt(m.x, m.y)); m.calm = still ? Math.min(D.calm + .1, (m.calm || 0) + dt) : Math.max(0, (m.calm || 0) - dt * 7);
+      if (!m.ice && m.calm > D.calm && !(this.time - this.iced < D.iceAgain)) { this.iced = this.time; m.ice = { x: m.x, y: m.y - 78, grow: 0, size: .56, kind: this.next + this.ice.length + (this.rnd() * 5 | 0), seed: this.rnd() * 9, turn: 0, fade: 0, free: false, vx: 0, vy: 0 }; this.ice.push(m.ice); this.say('ice', m.x); }
+      if (m.ice) { const i = m.ice, k = 1 - Math.exp(-dt * 7); if (m.calm > 0) { i.x += (m.x - i.x) * k; i.y += (m.y - 78 - i.y) * k; i.grow = Math.min(1, i.grow + dt / 2.6); } else { i.free = true; i.vx = clamp((m.vx || 0) * .10, -90, 90); i.vy = -34; m.ice = null; } }
+    }
+    const held = new Set([...this.hands.values()].map(m => m.ice)); for (const i of this.ice) { if (!i.free) { if (!held.has(i)) i.free = true; continue; } i.vy += (46 - i.vy) * (1 - Math.exp(-dt * .9)); i.vx *= Math.exp(-dt * .5); i.x += (i.vx + Math.sin(this.time * 1.1 + i.seed) * 16) * dt; i.y += i.vy * dt; i.turn += dt * .22; if (i.grow < .30 || i.y > surface(i.x) - 26) { if (!i.fade) this.say('melt', i.x, { y: i.y }); i.fade += dt / .8; } }
+    this.ice = this.ice.filter(i => i.fade < 1); while (this.ice.length > 7) this.ice.shift();
+  }
+
   // ---------- trees ----------
   /** The mouse has no depth to go round in, so its flat circle is read as one: the lower side is near, the right side is right. */
   mouseWind(m, dt) {
@@ -170,8 +182,8 @@ export class Decor {
   step(dt, surface, balls = []) {
     this.time += dt; const list = [...this.hands.values()];
     for (const m of list) { if (m.fresh) { m.vx = (m.vx || 0) * .6 + (m.x - m.px) / dt * .4; m.vy = (m.vy || 0) * .6 + (m.y - m.py) / dt * .4; m.px = m.x; m.py = m.y; } gather(m, m.vx || 0, m.vy || 0, this.time);
-      if (m.mode === 'fist') m.charge = Math.min(1, m.charge + dt * 1.6); m.age = (m.age || 0) + dt; const w = m.mouse ? this.mouseWind(m, dt) : m.closed ? null : m.wind; m.wind = null; if (w) this.wind(m.id, w); }
-    const shut = list.filter(m => m.closed && (m.mode === 'hold' || m.mode === 'zoom' || m.mode === 'fist')), two = shut.length === 2 && (shut.some(m => m.mode === 'zoom') || Math.abs(shut[0].age - shut[1].age) < D.both) ? shut : [];      // both hands closing together hold the whole scene; one that already carries something keeps it
+      if (m.mode === 'fist') m.charge = Math.min(1, m.charge + dt * 1.6); m.age = (m.age || 0) + dt; const w = m.mouse ? m.closed ? (m.circle.reset(), null) : this.mouseWind(m, dt) : m.closed ? null : m.wind; m.wind = null; if (w) this.wind(m.id, w); }
+    const shut = list.filter(m => m.closed && (m.mode === 'hold' && (!m.held || m.made) || m.mode === 'zoom' || m.mode === 'fist')), two = shut.length === 2 && (shut.some(m => m.mode === 'zoom') || Math.abs(shut[0].age - shut[1].age) < D.both) ? shut : [];      // both hands closing together hold the whole scene; one that already carries something keeps it
     if (two.length === 2) {
       const [a, b] = two, x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, now = [Math.max(60, Math.hypot(a.x - b.x, a.y - b.y)), x, y, Math.atan2((b.y - a.y) * Math.sign(b.x - a.x || 1), Math.abs(b.x - a.x))]; for (const m of two) { m.mode = 'zoom'; m.held = null; this.letGo(m); }
       if (!this.pair) this.pair = { soft: [...now], used: [...now] }; const { soft, used } = this.pair, play = [5, 3, 3, .02];      // a little play, like a loose handle: hands held still leave the scene still
@@ -179,7 +191,7 @@ export class Decor {
       const was = used[0], [size] = move(0); this.cam.scale(clamp(size / was, .8, 1.25)); this.cam.turn(move(1)[1] * .006 + clamp(move(3)[1], -.2, .2) * .8, move(2)[1] * .0022);
     } else this.pair = null;
     const up = list.filter(m => m.palm && !m.closed && m.y < D.high && Math.hypot(m.vx || 0, m.vy || 0) < 260); this.raised = up.length === 2 ? (this.raised || 0) + dt : Math.max(0, (this.raised || 0) - dt * 2); if (this.raised > D.raise && this.santa()) this.raised = 0;      // both hands held high call Santa
-    if (list.length >= 2) { const [a, b] = list, d = Math.hypot(a.x - b.x, a.y - b.y); if (a.shut === b) a.closing = Math.max(a.closing * Math.exp(-dt * 5), (a.gap - d) / dt * .5 + a.closing * .5 * Math.exp(-dt * 5)); else { a.shut = b; a.closing = 0; } a.gap = d; this.clapCheck(a, b); }
+    const [a, b] = list.filter(m => !m.mouse); if (b) { const d = Math.hypot(a.x - b.x, a.y - b.y); if (a.shut === b) a.closing = Math.max(a.closing * Math.exp(-dt * 5), (a.gap - d) / dt * .5 + a.closing * .5 * Math.exp(-dt * 5)); else { a.shut = b; a.closing = 0; } a.gap = d; this.clapCheck(a, b); }
 
     for (const t of this.trees) {
       t.idle += dt; if (t.to < 1 && t.idle > .9) {                                 // left half made: most of one finishes itself from both ends, a small beginning fades away
@@ -191,7 +203,7 @@ export class Decor {
       if (!this.on) t.dark = true;                                                // lit again, or every minute while it shines, Santa comes back
       const since = this.time - (t.done ?? -1e9); if (since > (t.dark ? D.show : D.again) && this.time - (this.came ?? -99) > D.show && this.on && t.light > .8 && t.star?.age > .6 && t.toWrap === 1 && t.items.length > D.finale) { t.done = this.came = this.time; t.dark = false; this.say('finale', this.cam.project(t.x, 0, t.z).x); }
     }
-    this.stepRings(dt); this.stepGiants(dt); this.trees = this.trees.filter(t => !(t.dying && t.grow < .02));
+    this.stepRings(dt); this.stepGiants(dt); this.stepIce(dt, surface); this.trees = this.trees.filter(t => !(t.dying && t.grow < .02));
     tumble(this.front, dt, surface, this.W, (type, x, more) => this.say(type, x, more), balls); for (const i of this.front) if (i.out) i.out += dt / .7; this.front = this.front.filter(i => !(i.buried > 5) && !(i.out >= 1));
   }
   /** A sweeping hand or a rolling ball bumps the things lying in the snow out of its way. */

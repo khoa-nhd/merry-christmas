@@ -45,8 +45,8 @@ export class HandTracks {
   /** The flow saw the hands move: between two looks of the finder, and where blur defeats it, this is what the pointer follows. */
   went(list, now) {
     this.flowing = now; const aspect = this.aspect || 1.78; for (const h of list) {
-      const t = this.tracks.find(t => t.id === h.id), l = h.steps.at(-1), from = h.from / 1000; if (!t || !l) continue; t.off = l.off; for (const q of h.steps) if (q.at / 1000 > (t.grownAt ?? 0) + 5e-4) { t.grown = (t.grown || 0) + (q.z || 0); t.grownAt = q.at / 1000; }      // each picture counts once
-      t.palm.went(from, h.steps.map(q => ({ at: q.at / 1000, x: q.x, y: q.y, off: q.off })), l.v, aspect); t.tip.went(from, h.steps.map(q => ({ at: q.at / 1000, x: q.tx, y: q.ty, off: q.toff })), l.tv, aspect); t.vx = t.palm.vx; t.vy = t.palm.vy; t.sure = l.off < 14;
+      const t = this.tracks.find(t => t.id === h.id), l = h.steps.at(-1), from = h.from / 1000; if (!t || !l) continue; t.off = l.off; t.flowedAt = now; for (const q of h.steps) if (q.at / 1000 > (t.grownAt ?? 0) + 5e-4) { t.grown = (t.grown || 0) + (q.z || 0); t.grownAt = q.at / 1000; }      // each picture counts once
+      t.palm.went(from, h.steps.map(q => ({ at: q.at / 1000, x: q.x, y: q.y, off: q.off, bad: q.bad })), l.v, aspect); t.tip.went(from, h.steps.map(q => ({ at: q.at / 1000, x: q.tx, y: q.ty, off: q.toff })), l.tv, aspect); t.vx = t.palm.vx; t.vy = t.palm.vy; t.sure = l.off < 14;
     } return this.list(now);
   }
   /** Is a hand moving fast? Then the mouth can wait. */
@@ -54,7 +54,7 @@ export class HandTracks {
   leaving(t) { const p = t.palm.now, x = p.x + t.vx * .12, y = p.y + t.vy * .12; return x < .04 || x > .96 || y < .02 || y > EDGE.start; }
   list(now) {
     this.tracks = this.tracks.filter(t => (!t.miss || t.miss < 3 || now - t.at < (this.leaving(t) ? LOST.edge : LOST.mid)) && !(t.at - t.edge > EDGE.after));
-    return this.tracks.map(t => { const p = t.palm.now, q = t.tip.now, { closed, fist, point, two, open } = t.pose, tip = { x: q.x, y: q.y }; t.x = p.x; t.y = p.y; return { id: t.id, x: p.x, y: p.y, at: p.at, palm: open > 2 && !closed, closed, fist: closed && fist, point, two, tip, rawX: p.x, rawY: p.y, rawTip: tip, fix: t.palm.fix, fixTip: t.tip.fix, near: t.near, grown: this.flowing !== undefined && now - this.flowing < .5 ? t.grown : undefined, seen: t.at, gap: t.gap, ghost: t.miss > 2 && now - t.at > LOST.ghost }; });
+    return this.tracks.map(t => { const p = t.palm.now, q = t.tip.now, { closed, fist, point, two, open } = t.pose, tip = { x: q.x, y: q.y }; t.x = p.x; t.y = p.y; return { id: t.id, x: p.x, y: p.y, at: p.at, palm: open > 2 && !closed, closed, fist: closed && fist, point, two, tip, rawX: p.x, rawY: p.y, rawTip: tip, fix: t.palm.fix, fixTip: t.tip.fix, near: t.near, grown: now - (t.flowedAt ?? -9) < .5 ? t.grown : undefined, seen: t.at, gap: t.gap, ghost: t.miss > 2 && now - t.at > LOST.ghost }; });
   }
   /** The square to search for a hand at a given moment, in fractions of the picture's height: where it is going, with room around it. */
   cut(id, now, aspect) {
@@ -63,7 +63,7 @@ export class HandTracks {
     return { x: (p.x + t.cx + t.vx * go) * aspect, y: p.y + t.cy + t.vy * go, side: Math.min(1.1, Math.max(.26, t.side + Math.max(0, t.miss - 3) * .08)) };
   }
   feed(t, s, now) {
-    const dt = Math.max(.004, now - t.at), aspect = this.aspect || 1.78, alone = this.flowing === undefined || now - this.flowing > .5; t.at = now; t.miss = 0; let sure = true; if (!atEdge(s, EDGE.rest) || Math.hypot(t.vx, t.vy) > EDGE.still || t.edge === undefined) t.edge = now; t.cx = s.cx - s.x; t.cy = s.cy - s.y; t.span = t.span ? t.span + (s.span - t.span) * .4 : s.span; t.near = s.near; t.gap = s.gap;
+    const dt = Math.max(.004, now - t.at), aspect = this.aspect || 1.78, alone = !(now - (t.flowedAt ?? -9) < .5); t.at = now; t.miss = 0; let sure = true; if (!atEdge(s, EDGE.rest) || Math.hypot(t.vx, t.vy) > EDGE.still || t.edge === undefined) t.edge = now; t.cx = s.cx - s.x; t.cy = s.cy - s.y; t.span = t.span ? t.span + (s.span - t.span) * .4 : s.span; t.near = s.near; t.gap = s.gap;
     const first = !t.palm; if (first) { const a = this.act(s.lm, s.flat); t.palm = new Spot(s.x, s.y, now); t.tip = new Spot(a.x, a.y, now); }
     else if (alone) { t.palm.set(s.x, s.y, now); t.vx = t.palm.vx; t.vy = t.palm.vy; }      // no flow (yet): the finder's word alone
     else sure = t.palm.read(s.x, s.y, now, aspect);

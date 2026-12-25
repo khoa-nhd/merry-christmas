@@ -34,3 +34,4 @@ test('a finger pointing straight at the screen points, and a pinch does not', ()
   const see = bend => { const h = new HandTracks(); let l; for (let i = 0; i < 8; i++) [l] = h.update([w(bend).map(p => ({ x: .5 + p.x, y: .5 + p.y }))], 1, i * .04, [w(bend)]); return l; };
   assert.equal(see(false).point, true); assert.equal(see(false).closed, false); assert.equal(see(true).point, false);
 });
+test('a hand followed for long after the last sure look does not run ahead of itself', async () => { const { Spot } = await import('../src/spot.js'); const s = new Spot(.5, .5, 0); for (let i = 1; i <= 96; i++) s.went(0, [{ at: i / 60, x: Math.min(.2, i * .005), y: 0, off: 3 }], null, 1.78); assert.ok(Math.abs(s.now.x - .7) < 1e-6, String(s.now.x)); });

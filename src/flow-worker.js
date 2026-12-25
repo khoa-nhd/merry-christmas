@@ -1,7 +1,7 @@
 // Keeps the last half second of camera pictures and follows each hand through them, pixel by pixel.
 // The page says where a finder saw a hand, and in which picture (seed); from there the hand is followed to the newest picture, and then through every new one.
 import { pyramid, same, Trail } from './flow.js';
-const past = [], hands = new Map(), KEEP = 18, WIDE = 1400, FORGET = 1600; let raw, canvas, g, W = 0, H = 0;
+const past = [], hands = new Map(), KEEP = 36, BACK = 620, WIDE = 1400, FORGET = 1600; let raw, canvas, g, W = 0, H = 0;
 
 /** The camera's own brightness and colour planes, as they are. Much quicker than drawing the picture and reading it back. */
 async function planes(f) {
@@ -21,7 +21,7 @@ function drawn(image) {
 async function keep(image, at) {
   const t = performance.now(); let kind = 'planes', q = await planes(image).catch(() => null); if (!q) { kind = 'draw'; q = drawn(image); } image.close(); let p = pyramid(q.Y, q.w, q.h, q.U, q.V); if (p[0].w > WIDE) p = p.slice(1);
   if (kind !== past.kind || p[0].w !== W || p[0].h !== H) { past.kind = kind; past.length = 0; hands.clear(); W = p[0].w; H = p[0].h; }
-  if (!same(past.at(-1)?.p, p)) { past.push({ at, p }); if (past.length > KEEP) past.shift(); } return performance.now() - t;
+  if (!same(past.at(-1)?.p, p)) { past.push({ at, p }); while (past.length > KEEP || past.length > 3 && at - past[0].at > BACK) past.shift(); } return performance.now() - t;
 }
 /** Takes one hand on to the newest picture. */
 function advance(h) { const steps = []; let i = past.findIndex(q => q.at > h.at + .5); if (i < 1) return steps; for (; i < past.length; i++) { const a = past[i - 1], b = past[i], s = h.step(a.p, b.p, b.at, Math.max(.004, (b.at - a.at) / 1000)); steps.push(tell(s, h)); } return steps; }
@@ -35,10 +35,10 @@ function onSeed({ id, at, lm, pinch, v, tv }) {
   postMessage({ at: past.at(-1)?.at, hands: out, ms: performance.now() - t, seed: true });
 }
 
-let line = Promise.resolve(), ahead = 1e18; const next = f => { line = line.then(f).catch(e => postMessage({ warn: String(e), hands: [], ms: 0 })); };
+let line = Promise.resolve(), ahead = 1e18, reader = null; const next = f => { line = line.then(f).catch(e => postMessage({ warn: String(e), hands: [], ms: 0 })); };
 /** Pictures straight from the camera: they arrive sooner than through the page, and none is passed over. The camera's own stamps say when each was taken; page: the page's clock now. */
 async function drink(stream) {
-  const r = stream.getReader(); let off = 1e18, newest = 0;
+  const r = reader = stream.getReader(); let off = 1e18, newest = 0;
   try {
     for (;;) {
       const { value: f, done } = await r.read(); if (done) return; const now = performance.now() - ahead, t = f.timestamp / 1000; if (now - t < off || Math.abs(now - t - off) > 1500) off = now - t; else off += .002;      // the quickest delivery so far shows how the two clocks compare; the creep allows for drift
@@ -46,7 +46,8 @@ async function drink(stream) {
     }
   } catch (e) { postMessage({ lost: String(e) }); }
 }
-onmessage = ({ data: { image, at, stream, page, seed, drop } }) => {
+onmessage = ({ data: { image, at, stream, page, seed, drop, halt } }) => {
+  if (halt) { reader?.cancel().catch(() => {}); reader = null; return; }
   if (page !== undefined) ahead = Math.min(ahead + .002, performance.now() - page); if (stream) return drink(stream); if (drop) { hands.delete(drop); return; }
   if (image) next(async () => onPicture(await keep(image, at))); else if (seed) next(() => onSeed(seed));
 };

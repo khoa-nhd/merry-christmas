@@ -11,7 +11,7 @@ export class Trail {
   forget(live) { for (const id of this.owed.keys()) if (!live(id)) this.owed.delete(id); }
   step(dt) {
     let n = 0; const v = this.data, drag = Math.exp(-dt * 1.8);
-    for (const s of this.list) { s.age += dt; if (s.age >= s.life) continue; s.vx *= drag; s.vy = s.vy * drag - .22 * dt; s.vz *= drag; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; const u = 1 - s.age / s.life, k = u * u * 1.1 * s.glow; v.set([s.x, s.y, s.z, s.c[0] * k, s.c[1] * k, s.c[2] * k, s.size * (.5 + .5 * u), s.seed, 0], n++ * STRIDE); }
+    for (const s of this.list) { s.age += dt; if (s.age >= s.life) continue; s.vx *= drag; s.vy = s.vy * drag - .22 * dt; s.vz *= drag; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; const u = 1 - s.age / s.life, k = u * u * 1.1 * s.glow, kind = s.size >= 10 ? Math.floor(s.size / 10) * 10 : 0; v.set([s.x, s.y, s.z, s.c[0] * k, s.c[1] * k, s.c[2] * k, kind + (s.size - kind) * (.5 + .5 * u), s.seed, 0], n++ * STRIDE); }
     this.list = this.list.filter(s => s.age < s.life); return this.count = n;
   }
 }

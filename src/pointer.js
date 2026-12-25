@@ -19,8 +19,8 @@ export function bindPointer(canvas, world, toWorld, glass, sky) {
     if (s.turning) { sky.turn((e.clientX - s.turning.x) * .006, (e.clientY - s.turning.y) * .002); s.turning = { x: e.clientX, y: e.clientY }; }
     if (s.waiting && Math.hypot(e.clientX - s.from.x, e.clientY - s.from.y) > 9) { clearTimeout(s.timer); s.waiting = false; if (!s.touch) s.sky = true; } send(e, s);
   });
-  const leave = e => { glass.handGone(id(e)); const s = live.get(e.pointerId); if (s) clearTimeout(s.timer); if (live.delete(e.pointerId)) { world.setPointer(id(e), null); sky.leave(id(e)); } };
-  canvas.addEventListener('pointerup', e => { const s = live.get(e.pointerId); if (!s) return; clearTimeout(s.timer); s.waiting = false; s.turning = null; if (s.writes) { s.writes = false; glass.pen(id(e), null); } if (e.button === 2) return; s.sky = s.air = s.closed = false; if (e.pointerType === 'mouse') send(e, s); else { send(e, s); leave(e); } });
-  canvas.addEventListener('pointercancel', leave); canvas.addEventListener('pointerleave', leave);
+  const leave = (e, thrown = false) => { glass.handGone(id(e)); const s = live.get(e.pointerId); if (s) clearTimeout(s.timer); if (live.delete(e.pointerId)) { world.setPointer(id(e), null); sky.leave(id(e), thrown === true); } };
+  canvas.addEventListener('pointerup', e => { const s = live.get(e.pointerId); if (!s) return; clearTimeout(s.timer); s.waiting = false; s.turning = null; if (s.writes) { s.writes = false; glass.pen(id(e), null); } if (e.button === 2) return; s.sky = s.air = s.closed = false; if (e.pointerType === 'mouse') send(e, s); else { send(e, s); leave(e, true); } });
+  canvas.addEventListener('pointercancel', e => leave(e)); canvas.addEventListener('pointerleave', e => leave(e));
   canvas.addEventListener('wheel', e => { e.preventDefault(); sky.zoom(Math.exp(-e.deltaY * (e.deltaMode ? .04 : .0012))); }, { passive: false });
 }

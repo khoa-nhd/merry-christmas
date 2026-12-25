@@ -10,16 +10,17 @@ const hash = n => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s 
 /** Paper grain: warm white with fine specks gathered in patches. */
 function paper() {
   const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
-  const g = c.getContext('2d'); g.fillStyle = SNOW; g.fillRect(0, 0, S, S);
+  const g = c.getContext('2d'), img = g.createImageData(S, S), d = img.data, base = [1, 3, 5].map(i => parseInt(SNOW.slice(i, i + 2), 16)); for (let i = 0; i < d.length; i += 4) { d[i] = base[0]; d[i + 1] = base[1]; d[i + 2] = base[2]; d[i + 3] = 255; }
   const G = 11, grid = Array.from({ length: G * G }, Math.random), at = (x, y) => grid[((y % G) + G) % G * G + ((x % G) + G) % G];
   const noise = (x, y) => { const X = x / S * G, Y = y / S * G, i = Math.floor(X), j = Math.floor(Y), s = t => t * t * (3 - 2 * t), u = s(X - i), v = s(Y - j);
     return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v; };
+  const on = (a, p, r) => Math.max(0, Math.min(p + 1, a + r) - Math.max(p, a));   // how much of a dot lies on one pixel. Put down dot by dot by hand: asking the canvas for ninety thousand little squares takes a third of a second
   for (let i = 0; i < 90000; i++) {
     const x = Math.random() * S, y = Math.random() * S; if (noise(x, y) < .12 + Math.random() * .62) continue;
-    g.fillStyle = Math.random() < .72 ? `rgba(172,172,172,${.10 + Math.random() * .22})` : 'rgba(255,255,255,.5)';
-    const r = Math.random() < .85 ? 1.5 : 2.6; g.fillRect(x, y, r, r);
+    const grey = Math.random() < .72, tone = grey ? 172 : 255, a = grey ? .10 + Math.random() * .22 : .5, r = Math.random() < .85 ? 1.5 : 2.6;
+    for (let q = y | 0; q < y + r && q < S; q++) for (let p = x | 0; p < x + r && p < S; p++) { const k = a * on(x, p, r) * on(y, q, r), o = (q * S + p) * 4; for (let n = 0; n < 3; n++) d[o + n] += (tone - d[o + n]) * k; }
   }
-  return c;
+  g.putImageData(img, 0, 0); return c;
 }
 
 export class Renderer {
@@ -45,7 +46,7 @@ export class Renderer {
   }
   /** A low bank of snow between the trees and us: their feet stand behind it. Same paper, a little darker because it is further away. */
   hill(w, { zoom, yaw }) {
-    const g = this.g, W = this.W, at = x => { const u = (x - W / 2) / zoom ** .5 + yaw * 260; return 612 + Math.sin(u * .0062 + 1) * 7 + Math.sin(u * .0151) * 4; }; g.beginPath(); g.moveTo(-40 - w.margin, C.H + 20); for (let x = -40; x <= W + 40; x += 16) g.lineTo(x - w.margin, at(x)); g.lineTo(W + 40 - w.margin, C.H + 20); g.closePath(); this.fillPaper(yaw * -260, 0); const s = g.createLinearGradient(0, 604, 0, 676); s.addColorStop(0, 'rgba(38,50,76,.56)'); s.addColorStop(1, 'rgba(22,28,44,.80)'); g.fillStyle = s; g.fill();
+    const g = this.g, W = this.W, at = x => { const u = (x - W / 2) / zoom ** .5 + yaw * 260; return 612 + Math.sin(u * .0062 + 1) * 7 + Math.sin(u * .0151) * 4; }; g.beginPath(); g.moveTo(-40 - w.margin, C.H + 20); for (let x = -40; x <= W + 40; x += 16) g.lineTo(x - w.margin, at(x)); g.lineTo(W + 40 - w.margin, C.H + 20); g.closePath(); this.fillPaper(yaw * -260, 0); const s = g.createLinearGradient(0, 604, 0, 676); s.addColorStop(0, 'rgba(34,56,118,.60)'); s.addColorStop(1, 'rgba(14,24,58,.82)'); g.fillStyle = s; g.fill();
     if (this.decor && this.lean?.project) for (const t of this.decor.trees) if (t.light > .02) {                     // the lights warm the snow at the tree's foot
       const f = this.lean.project(t.x, 0, t.z), r = f.k * 2.6; g.save(); g.clip(); g.translate(f.x - w.margin, 616); g.scale(1, .22); const l = g.createRadialGradient(0, 0, 0, 0, 0, r); l.addColorStop(0, `rgba(255,200,130,${.42 * t.light})`); l.addColorStop(.5, `rgba(255,160,130,${.16 * t.light})`); l.addColorStop(1, 'rgba(255,160,130,0)'); g.fillStyle = l; g.fillRect(-r, -r, r * 2, r * 2); g.restore();
     }
@@ -76,7 +77,10 @@ export class Renderer {
     const g = this.g, h = w.snow.h, n = w.snow.n, dx = w.snow.dx, F = C.floor, at = i => { i = Math.max(1, Math.min(n - 2, i)); return F - (h[i - 1] + h[i] * 2 + h[i + 1]) / 4; };
     g.beginPath(); g.moveTo(0, F + 10); g.lineTo(2, at(2));
     for (let i = 2; i < n - 2; i += 2) { const x = i * dx, nx = Math.min(n - 1, i + 2) * dx; g.quadraticCurveTo(x, at(i), (x + nx) / 2, (at(i) + at(i + 2)) / 2); }
-    g.lineTo(w.W, F + 10); g.closePath(); this.fillPaper();
+    g.lineTo(w.W, F + 10); g.closePath(); this.fillPaper(); const s = this.deep ||= (() => { const s = g.createLinearGradient(0, 590, 0, C.H); s.addColorStop(0, 'rgba(64,82,140,0)'); s.addColorStop(1, 'rgba(64,82,140,.24)'); return s; })(); g.fillStyle = s; g.fill();
+    g.fillStyle = '#fff'; for (let i = 0; i < 70; i++) {                         // single crystals catch the light for a moment
+      const on = Math.sin(w.time * (.5 + hash(i) * .7) + i * 2.4); if (on < .86) continue; const X = hash(i + .3) * (this.W + 20) - w.margin, y = w.surface(X) + 7 + hash(i + .7) * 74, k = (on - .86) / .14, r = (1.2 + 2.6 * hash(i + .5)) * k; if (y > C.H) continue; g.globalAlpha = k; g.beginPath(); g.moveTo(X, y - r); g.quadraticCurveTo(X, y, X + r, y); g.quadraticCurveTo(X, y, X, y + r); g.quadraticCurveTo(X, y, X - r, y); g.quadraticCurveTo(X, y, X, y - r); g.fill();
+    } g.globalAlpha = 1;
   }
 
   /** A snowball outline: round but a little lumpy, each one in its own way. */
@@ -95,8 +99,8 @@ export class Renderer {
 
   ball(c, ball, squash, cap) {
     const g = this.g, r = c.r; this.outline(c.x, c.y, r, ball, squash, cap); this.fillPaper(c.x, c.y, ball.angle);
-    const s = g.createRadialGradient(c.x - r * .35, c.y - r * .45, r * .7, c.x - r * .2, c.y - r * .25, r * 1.45);   // a very faint tone, not 3D shading
-    s.addColorStop(0, 'rgba(120,120,124,0)'); s.addColorStop(1, 'rgba(120,120,124,.10)'); g.fillStyle = s; g.fill();
+    const s = g.createRadialGradient(c.x + r * .35, c.y - r * .45, r * .55, c.x + r * .2, c.y - r * .25, r * 1.5);   // a soft tone on the side away from the moon
+    s.addColorStop(0, 'rgba(64,82,140,0)'); s.addColorStop(1, 'rgba(64,82,140,.30)'); g.fillStyle = s; g.fill();
   }
 
   body(b, w) {
@@ -135,8 +139,10 @@ export class Renderer {
       const k = Math.min(1, scarf); g.fillStyle = SCARF; g.beginPath(); g.moveTo(h.x - w * k, y - th * .5); g.quadraticCurveTo(h.x, y + th * .4, h.x + w * k, y - th * .5); g.quadraticCurveTo(h.x + w * 1.1 * k, y, h.x + w * .97 * k, y + th * .45);
       g.quadraticCurveTo(h.x, y + th * 1.4, h.x - w * .97 * k, y + th * .45); g.quadraticCurveTo(h.x - w * 1.1 * k, y, h.x - w * k, y - th * .5); g.fill();
     }
+    const body = b.centers()[b.n - 2], coal = pop((a - .34) / .3), dots = b.n === 3 ? 3 : 2; if (coal > 0) { g.fillStyle = INK; for (let i = 0; i < dots; i++) { const q = body.r, y = (i - (dots - 1) / 2) * q * .36 + q * (b.n === 3 ? .16 : .08); g.beginPath(); g.ellipse(body.x + L * q * .10, body.y + y, q * .062 * coal, q * .066 * coal, 0, 0, TAU); g.fill(); } }      // buttons
     const fx = h.x + L * r * .16, ey = h.y - r * .22, shut = b.blink < 0 ? .12 : 1; g.fillStyle = INK;
     for (const s of [-1, 1]) { g.beginPath(); g.ellipse(fx + s * r * .29, ey, r * .080 * eye, r * .084 * eye * shut, 0, 0, TAU); g.fill(); }
+    if (coal > 0) for (let i = -2; i <= 2; i++) { const q = i * .30; g.beginPath(); g.arc(fx + Math.sin(q) * r * .50, h.y + r * (.02 + .40 * Math.cos(q)), r * .040 * coal, 0, TAU); g.fill(); }      // a smile of coal
     if (nose > 0) {                                                                              // flat stubby carrot pointing sideways
       const nx = fx - L * r * .10, ny = h.y + r * .06, l = L * r * .50 * nose, k = r * .092;
       g.fillStyle = CARROT; g.beginPath(); g.moveTo(nx, ny - k); g.quadraticCurveTo(nx + l * .6, ny - k * .8, nx + l * .96, ny - k * .1); g.quadraticCurveTo(nx + l * 1.08, ny + k * .5, nx + l * .9, ny + k * .8);

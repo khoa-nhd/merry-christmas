@@ -65,7 +65,7 @@ export class HandCamera {
     if (!this.flow || !self.MediaStreamTrackProcessor) return false; try { const readable = new MediaStreamTrackProcessor({ track: this.stream.getVideoTracks()[0], maxBufferSize: 2 }).readable; this.flow.postMessage({ stream: readable, page: performance.now() }, [readable]); } catch (e) { console.warn('camera stream', e); return false; }
     this.straight = true; const S = this.stream; setTimeout(() => { if (this.stream === S && !this.pic) this.indirect(); }, 3000); return true;
   }
-  indirect() { if (!this.straight || !this.stream) return; this.straight = false; this.pic?.close(); this.pic = null; this.flowBusy = false; this.loop(); }
+  indirect() { if (!this.straight || !this.stream) return; this.straight = false; this.flow?.postMessage({ halt: true }); this.pic?.close(); this.pic = null; this.flowBusy = false; this.loop(); }
   arrive(pic, at) { if (!this.straight || !this.stream) return pic.close(); this.pic?.close(); this.pic = pic; this.frameAt = at; this.frame++; this.count.cam++; this.follow(); this.look(); if (!document.hidden) this.lookFace(this.video); }
   /** Every picture goes past the flow, hand or no hand, so it knows the last half second when one turns up. When it reads the camera itself it needs no help. */
   follow() { if (!this.flow || this.straight || this.flowBusy || !this.video.videoWidth || document.hidden) return; this.flowBusy = true; this.flowed = this.frame; const at = this.frameAt; try { const image = new VideoFrame(this.video, { timestamp: at * 1000 }); this.flow.postMessage({ image, at }, [image]); } catch (e) { this.flowBusy = false; this.flow = null; } }
@@ -89,5 +89,5 @@ export class HandCamera {
   check(secs) { const c = this.count, n = this.tracks.tracks.length; this.count = { cam: 0, reads: 0, lag: 0 }; return this.health = { cam: c.cam / secs, reads: n ? c.reads / secs / n : 99, ms: this.ms, lag: c.reads ? c.lag / c.reads : 0 }; }
   /** Webcams often manage their full speed only in a smaller picture. */
   async smaller() { try { await this.stream?.getVideoTracks()[0].applyConstraints({ width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 60 } }); } catch (e) { console.warn(e); } }
-  stop() { this.pic?.close(); this.pic = null; this.straight = false; this.mouth.reset(); this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; this.workers?.forEach(w => w.terminate()); this.flow?.terminate(); this.flow = null; this.faceWorker?.terminate(); this.video.srcObject = null; }
+  stop() { this.tracks = new HandTracks(); this.pic?.close(); this.pic = null; this.straight = false; this.mouth.reset(); this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; this.workers?.forEach(w => w.terminate()); this.flow?.terminate(); this.flow = null; this.faceWorker?.terminate(); this.video.srcObject = null; }
 }

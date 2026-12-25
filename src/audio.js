@@ -120,6 +120,8 @@ export class Sound {
     if (e.type === 'lights') { hit(ac, to, S.wood, t, { v: .16, rate: 1.7, low: 5000 }); up.forEach((n, i) => bell(ac, to, t + .08 + i * .05, F4 * 2 ** (n / 12 + 1), .03)); }
     if (e.type === 'dark') hit(ac, to, S.wood, t, { v: .14, rate: 1.3, low: 3500 });
     if (e.type === 'finale') { for (let i = 0; i < 22; i++) hit(ac, to, S.bell, t + 1.4 + i * .42, { v: .035 + .05 * Math.sin(i / 21 * Math.PI), rate: 2.7, low: 9000, high: 900 }); if (this.next > t + 4) { this.next = carol(ac, this.music, t + .6, .075, bell, 12) + 14; carol(ac, this.music, t + .6, .05); } }
+    if (e.type === 'ice') [0, 7, 12].forEach((n, i) => bell(ac, to, t + i * .11, F4 * 2 ** (n / 12 + 2), .010)); if (e.type === 'melt') bell(ac, to, t, F4 * 2 ** (7 / 12 + 1), .010);
+    if (e.type === 'wish') [0, 4, 7, 12, 16].forEach((n, i) => bell(ac, to, t + i * .06, F4 * 2 ** (n / 12 + 2), .009)); if (e.type === 'train') for (let i = 0; i < 4; i++) hit(ac, to, S.bell, t + .8 + i * .6, { v: .028, rate: 1.1, low: 2600 });
     if (e.type === 'smash') VOICES.smash[this.pick.smash](ac, this.sound, this.samples, t);
   }
 }
