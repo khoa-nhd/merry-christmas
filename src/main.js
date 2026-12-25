@@ -44,7 +44,7 @@ const showHands = list => {
   const spot = q => toWorld(box.left + (1 - q.x) * box.w, box.top + q.y * box.h);
   const now = performance.now() / 1000;
   for (const h of list) {
-    const late = now - h.at + .03;                                              // the picture was already this old when the answer came
+    const late = now - h.at + .012;                                              // the picture was already this old when the answer came
     const tip = spot(h.tip), pen = h.point && !h.closed && tip.y < world.surface(tip.x) - 10; h.pen = pen ? { x: tip.x + world.margin, y: tip.y } : null;     // one finger over the glass writes; down in the snow it is a hand like any other
     glass.pen(h.id, pen ? { ...h.pen, at: h.at } : null);
     if (!pen) rings.delete(h.id); else { const o = rings.get(h.id), r = spot(h.rawTip), q = { x: r.x + world.margin, y: r.y, at: h.at, late }; if (!o) rings.set(h.id, glider(q)); else if (o.at !== h.at) reading(o, q); }
@@ -124,7 +124,7 @@ function keepUp(now) {
   if (readout) readout.textContent = `camera ${h.cam.toFixed(0)}/s  hands ${h.reads.toFixed(0)}/s  detect ${h.ms.toFixed(0)}ms  delay ${h.lag.toFixed(0)}ms  drawing ${(stats.frames - (keepUp.f || 0)) / secs | 0}/s  ${video.videoWidth}x${video.videoHeight}${camera.light ? '  light' : ''}`; keepUp.f = stats.frames;
   slowCam = h.cam < 20 ? slowCam + 1 : 0; slowRead = h.cam >= 12 && h.reads < Math.min(h.cam, 25) * .65 ? slowRead + 1 : 0;
   if (slowCam >= 2) { slowCam = 0; if (!shrunk) { shrunk = true; camera.smaller(); } else if (!told.has('dark')) { told.add('dark'); say(HINT.dark); } }
-  if (slowRead >= 2 && !camera.light) { camera.light = true; camera.spare(); view.cap = 1; view.resize(); stage.resize(view.W, .8); }                 // give the graphics card back to the hands
+  if (slowRead >= 2 && !camera.light) { camera.light = true; view.cap = 1; view.resize(); stage.resize(view.W, .8); }                 // give the graphics card back to the hands
 }
 
 // ---------- what happens in the scene ----------

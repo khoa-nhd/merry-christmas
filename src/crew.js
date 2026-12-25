@@ -1,20 +1,15 @@
-/** Decides who looks at the next picture, and for how many hands. No browser parts here, so it can be tested.
- *  Two finders on the processor share the work (a third, measured on 16 cores, read no more often and answered 10 ms later). On the graphics card every step waits for a beat of the screen (measured in Chrome: 100 ms an answer), so that one only joins when the processor is overloaded. */
+/** Who looks at what. Trackers each follow one hand in a small square cut around where that hand should be by now, so it stays in the middle and is never outrun.
+ *  The scout searches the whole picture, only as often as needed, and finds new hands. No browser parts here, so it can be tested. */
 export class Crew {
-  constructor(n) { this.men = Array.from({ length: n }, () => ({ ready: false, busy: false, ms: 60, sent: 0 })); this.last = -1; this.pair = -1e9; this.scout = -1e9; }
-  /** Index of a free finder, or -1. One far slower than the best is only tried now and then. */
-  free(now) {
-    const up = this.men.filter(m => m.ready), best = Math.min(...up.map(m => m.ms)); let pick = -1;
-    this.men.forEach((m, i) => { if (m.ready && !m.busy && (m.ms < best * 2.5 || now - m.sent > 1500) && (pick < 0 || m.ms < this.men[pick].ms)) pick = i; });
-    return pick;
+  constructor(n) { this.men = Array.from({ length: n }, () => ({ ready: false, busy: false, ms: 50, id: null })); this.scout = { ready: false, busy: false, sent: -1e9 }; this.sent = new Map(); }
+  /** Jobs for this picture: [{man, id}]. Each hand at most once a picture; the one that waited longest goes first; a tracker keeps its hand when it can. */
+  jobs(ids, frame) {
+    for (const id of this.sent.keys()) if (!ids.includes(id)) this.sent.delete(id);
+    const out = [], wait = ids.filter(id => this.sent.get(id) !== frame).sort((a, b) => (this.sent.get(a) ?? -1) - (this.sent.get(b) ?? -1));
+    for (const id of wait) { const free = this.men.map((m, i) => i).filter(i => this.men[i].ready && !this.men[i].busy); if (!free.length) break; const man = free.find(i => this.men[i].id === id) ?? free.sort((a, b) => this.men[a].ms - this.men[b].ms)[0]; Object.assign(this.men[man], { busy: true, id }); this.sent.set(id, frame); out.push({ man, id }); }
+    return out;
   }
-  /** Marks it busy; true when it should look for both hands: while two are around, else a quick check twice a second. */
-  send(i, now) { const m = this.men[i]; m.busy = true; m.sent = now; if (now - this.pair < 700) return true; if (now - this.scout > 500) { this.scout = now; return true; } return false; }
-  /** An answer came back. False when a newer picture was already answered, so this one is of no use. */
-  answer(i, { at, ms, both, found }) {
-    const m = this.men[i]; m.busy = false; if (both === false || found === 2) m.ms += (ms - m.ms) * .25; if (at <= this.last) return false;
-    this.last = at; if (found === 2) this.pair = at; return true;
-  }
-  /** The quick finder sees one hand only. While a second is known to be there, its answer must not make that one vanish. */
-  partial(both, found, at) { return !both && found < 2 && at - this.pair < 250; }
+  done(man, ms) { const m = this.men[man]; m.busy = false; m.ms += (ms - m.ms) * .2; }
+  /** Nobody there: search all the time. A hand just slipped away: look at once. One hand: check for a second twice a second. Two: hardly ever. */
+  search(now, hands, slipped) { const s = this.scout; if (!s.ready || s.busy || now - s.sent < (hands === 0 ? 0 : slipped ? 90 : hands === 1 ? 480 : 1500)) return false; s.busy = true; s.sent = now; return true; }
 }

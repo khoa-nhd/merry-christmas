@@ -18,7 +18,7 @@ export function faceCut(m, W, H, tries = 0) {
 export class HandCamera {
   constructor(video, onHands, onFace = () => {}) { this.video = video; this.onFace = onFace; this.mouth = new Mouth(); this.onHands = onHands; this.tracks = new HandTracks(); this.ms = 0; this.count = { cam: 0, reads: 0, lag: 0 }; this.health = null; this.light = false; }
   async start() {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' }, audio: false });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 }, facingMode: 'user' }, audio: false });
     this.stream = stream; this.video.srcObject = stream; await this.video.play();
     try { await this.load(); } catch (e) { this.stop(); throw e; }
     this.loop(); this.loadFace();
@@ -36,40 +36,42 @@ export class HandCamera {
     const W = v.videoWidth, H = v.videoHeight, q = faceCut(this.mouth, W, H, this.tries = this.mouth.x === null ? (this.tries || 0) + 1 : 0);
     try { const image = await createImageBitmap(v, q.x, q.y, q.side, q.side, { resizeWidth: 320, resizeHeight: 320 }); this.faceWorker.postMessage({ image, at, cut: { x: q.x / W, y: q.y / H, w: q.side / W, h: q.side / H } }, [image]); } catch { this.faceBusy = false; }
   }
-  /** The graphics card helps out only when the processor can't keep up. */
-  spare() { if (this.stream && !this.workers[2]) this.hire(2, 'GPU'); }
-  /** Ready as soon as one finder is; the other joins when it can, and either is enough. */
+  /** Two trackers and a scout. Play starts with the scout and one tracker. */
   load() {
-    const crew = this.crew = new Crew(3); this.workers = [];
+    const crew = this.crew = new Crew(2); this.workers = []; this.frame = 0;
     return new Promise((ok, no) => {
-      let failed = 0; const timer = setTimeout(() => no(new Error('Hand tracking took too long to load')), 60000), fail = m => { console.warn('hands', m); if (++failed === 2) this.hire(2, 'GPU'); if (failed === 3) { clearTimeout(timer); no(new Error(m)); } };
-      this.hire = (i, name) => {
-        const w = this.workers[i] = new Worker(new URL('./hand-worker.js', import.meta.url), { name });
-        w.onerror = e => { crew.men[i].ready = false; fail(e.message); };
+      let failed = 0; const timer = setTimeout(() => no(new Error('Hand tracking took too long to load')), 60000), start = () => { if (crew.scout.ready && crew.men.some(m => m.ready)) { clearTimeout(timer); ok(); } };
+      const hire = (i, name, man) => {
+        const w = this.workers[i] = new Worker(new URL('./hand-worker.js', import.meta.url), { name }), fail = m => { console.warn('hands', name, m); man.ready = false; if (name === 'scout' || ++failed === 2) { clearTimeout(timer); no(new Error(m)); } }; w.onerror = e => fail(e.message);
         w.onmessage = ({ data }) => {
-          if (data.error) return fail(data.error); if (data.ready) { crew.men[i].ready = true; clearTimeout(timer); return ok(); }
-          if (data.warn) console.warn(data.warn); const found = data.hands.length, use = crew.answer(i, { at: data.at, ms: data.ms, both: data.both, found }) && !crew.partial(data.both, found, data.at);
-          if (this.fresh) this.look(); if (!use || !this.stream) return;
-          this.ms += (data.ms - this.ms) * .2; this.count.reads++; this.count.lag += performance.now() - data.at; this.onHands(this.tracks.update(data.hands, this.aspect, data.at / 1000, data.deep));
+          if (data.error) return fail(data.error); if (data.ready) { man.ready = true; return start(); } if (data.warn) console.warn(data.warn);
+          const at = data.at / 1000, T = this.tracks; if (name === 'scout') crew.scout.busy = false; else crew.done(i, data.ms); if (!this.stream) return;
+          const list = name === 'scout' ? T.update(data.hands, this.aspect, at, data.deep, false) : T.follow(data.id, data.hands[0] || null, this.aspect, at, data.deep[0]);
+          if (name !== 'scout') { this.ms += (data.ms - this.ms) * .2; this.count.reads++; this.count.lag += performance.now() - data.at; } this.onHands(list); this.look();
         };
       };
-      this.hire(0, 'CPU'); this.hire(1, 'CPU');
+      hire(0, 'track', crew.men[0]); hire(1, 'track', crew.men[1]); hire(2, 'scout', crew.scout);
     });
   }
-  /** Give the newest camera picture to whoever is free. */
-  async look() {
-    const v = this.video, now = performance.now(), i = this.stream && v.videoWidth && !document.hidden ? this.crew.free(now) : -1; if (i < 0) return;
-    this.fresh = false; this.aspect = v.videoWidth / v.videoHeight; const both = this.crew.send(i, now);
-    try { const image = await createImageBitmap(v, { resizeWidth: 512, resizeHeight: Math.round(512 / this.aspect) }); this.workers[i].postMessage({ image, at: now, both }, [image]); } catch { this.crew.men[i].busy = false; }
+  /** Give the newest picture to whoever has nothing to do. */
+  look() {
+    const v = this.video, W = v.videoWidth, H = v.videoHeight, { crew, tracks: T } = this; if (!this.stream || !W || document.hidden || !this.frame) return; this.aspect = W / H; const at = this.frameAt;
+    for (const { man, id } of crew.jobs(T.tracks.map(t => t.id), this.frame)) { const c = T.cut(id, at / 1000, this.aspect), side = c.side * H; this.give(man, { x: c.x * H - side / 2, y: c.y * H - side / 2, w: side, h: side, to: 288 }, at, id, () => { crew.men[man].busy = false; }); }
+    if (crew.search(performance.now(), T.tracks.length, T.tracks.some(t => t.miss))) this.give(2, { x: 0, y: 0, w: W, h: H, to: 512 }, at, null, () => { crew.scout.busy = false; });
+  }
+  async give(i, cut, at, id, failed) {
+    const v = this.video; cut = { ...cut, x: Math.round(cut.x), y: Math.round(cut.y), w: Math.round(cut.w), h: Math.round(cut.h), W: v.videoWidth, H: v.videoHeight };
+    try { const image = self.VideoFrame ? new VideoFrame(v, { timestamp: at * 1000 }) : await createImageBitmap(v); this.workers[i].postMessage({ image, at, id, cut }, [image]); } catch (e) { failed(); }
   }
   loop() {
-    const v = this.video, tick = () => { if (!this.stream) return; this.fresh = true; this.count.cam++; this.look(); if (v.videoWidth && !document.hidden) this.lookFace(v);
+    const v = this.video, tick = (now, meta) => { if (!this.stream) return; const t = performance.now(), shot = meta?.captureTime;      // when the camera took it, not when we got round to it
+      this.frameAt = Math.max((this.frameAt || 0) + 1, shot && shot <= t && t - shot < 300 ? shot : t); this.frame = (this.frame || 0) + 1; this.count.cam++; this.look(); if (v.videoWidth && !document.hidden) this.lookFace(v);
       v.requestVideoFrameCallback ? v.requestVideoFrameCallback(tick) : requestAnimationFrame(tick); };
     tick();
   }
-  /** Call every couple of seconds with the time since the last call. Says how the camera and the tracking are keeping up. */
-  check(secs) { const c = this.count; this.count = { cam: 0, reads: 0, lag: 0 }; return this.health = { cam: c.cam / secs, reads: c.reads / secs, ms: this.ms, lag: c.reads ? c.lag / c.reads : 0 }; }
+  /** Call every couple of seconds with the time since the last call. Says how the camera and the tracking are keeping up. With no hand in view there is nothing to be slow at. */
+  check(secs) { const c = this.count, n = this.tracks.tracks.length; this.count = { cam: 0, reads: 0, lag: 0 }; return this.health = { cam: c.cam / secs, reads: n ? c.reads / secs / n : 99, ms: this.ms, lag: c.reads ? c.lag / c.reads : 0 }; }
   /** Webcams often manage their full speed only in a smaller picture. */
-  async smaller() { try { await this.stream?.getVideoTracks()[0].applyConstraints({ width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 30 } }); } catch (e) { console.warn(e); } }
+  async smaller() { try { await this.stream?.getVideoTracks()[0].applyConstraints({ width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 60 } }); } catch (e) { console.warn(e); } }
   stop() { this.mouth.reset(); this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; this.workers?.forEach(w => w.terminate()); this.faceWorker?.terminate(); this.video.srcObject = null; }
 }
