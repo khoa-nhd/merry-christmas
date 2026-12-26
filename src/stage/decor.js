@@ -177,8 +177,8 @@ export class Decor {
   /** Two hands clap when they come together from well apart, quickly and at about the same height. It is told a moment ahead: hands that cover each other are not seen to meet. Distances go by how big the hands look. */
   clapCheck(a, b) {
     const t = this.time, d = Math.hypot(a.x - b.x, a.y - b.y), near = clamp((a.size || 95) + (b.size || 95), 130, 360); if (a.shut !== b) { a.shut = b; a.hist = []; a.armed = false; } const h = a.hist; h.push([t, d, (a.y + b.y) / 2, a.x, b.x]); while (t - h[0][0] > .35) h.shift(); for (const m of [a, b]) if (!m.closed && !m.point) m.openAt = t; else if (m.closed && d > near * 1.35) m.openAt = -9; if (d > near * 1.35) a.armed = true;
-    if (!a.armed || t - this.clapped < .6 || Math.abs(a.y - b.y) > near * .8 || [a, b].some(m => m.held || m.carry || t - (m.openAt ?? -9) > .3 || this.rings.has(m.id))) return; let top = h[0]; for (const s of h) if (s[1] >= top[1]) top = s;
-    if (Math.abs((a.y + b.y) / 2 - top[2]) > (top[1] - d) * .6 || Math.min(Math.abs(a.x - top[3]), Math.abs(b.x - top[4])) < (top[1] - d) * .15) return;      // both rising to call Santa, or one circling beside a still one
+    if (!a.armed || t - this.clapped < .6 || Math.abs(a.y - b.y) > near * .8 || [a, b].some(m => m.held || m.carry || t - (m.openAt ?? -9) > .3)) return; let top = h[0]; for (const s of h) if (s[1] >= top[1]) top = s;
+    if (Math.abs((a.y + b.y) / 2 - top[2]) > (top[1] - d) * .6 || Math.min(Math.abs(a.x - top[3]), Math.abs(b.x - top[4])) < (top[1] - d) * ([a, b].some(m => this.rings.has(m.id)) ? .3 : .15)) return;      // both rising to call Santa, or one circling beside a still one. Clapping again and again looks like winding: there both hands must have come
     const fell = top[1] - d, rate = fell / Math.max(1 / 60, t - top[0]); if (fell > near * .7 && rate > D.clapSpeed && d - rate * D.clapAhead < near) { a.armed = false; this.clapped = t; this.lights(); }
   }
   zooming() { return !!this.pair; }

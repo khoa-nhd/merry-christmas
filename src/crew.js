@@ -10,6 +10,6 @@ export class Crew {
     return out;
   }
   done(man, ms) { const m = this.men[man]; m.busy = false; m.ms += (ms - m.ms) * .2; }
-  /** Nobody there: search all the time. A hand just slipped away: look at once. One hand: check for a second twice a second. Two: hardly ever. */
-  search(now, hands, slipped) { const s = this.scout; if (s.busy && now - s.sent > 4000) s.busy = false; if (!s.ready || s.busy || now - s.sent < (hands === 0 ? 0 : slipped ? 90 : hands === 1 ? 480 : 1500)) return false; s.busy = true; s.sent = now; return true; }
+  /** Nobody there: search all the time. A hand just slipped away: look at once. One hand: check for a second four times a second, or both hands could have clapped before it is known. Two: hardly ever. */
+  search(now, hands, slipped) { const s = this.scout; if (s.busy && now - s.sent > 4000) s.busy = false; if (!s.ready || s.busy || now - s.sent < (hands === 0 ? 0 : slipped ? 90 : hands === 1 ? 240 : 1500)) return false; s.busy = true; s.sent = now; return true; }
 }

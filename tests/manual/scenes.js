@@ -21,6 +21,8 @@ export const SCENES = {
   write: { secs: 10, act: () => 'point', hands: t => { const [x, y] = pen(t); return [hand(t, 2, { at: [x - 1, y + 4, 112 - x * .12], pose: { point: 1 }, pitch: 60 - y * .9, yaw: x * .8, roll: -x * .5 })]; } },
   /** The same, finger almost straight at the camera. */
   straight: { secs: 10, act: () => 'point', hands: t => { const [x, y] = pen(t); return [hand(t, 3, { at: [x - 1, y + 3, 108], pose: { point: 1 }, pitch: 76 - y * .8, yaw: x * .6 })]; } },
+  /** The same with the hand at ease: the thumb lies along the finger, the others only half folded. */
+  aim: { secs: 10, act: () => 'point', hands: t => { const [x, y] = pen(t); return [hand(t, 3, { at: [x - 1, y + 3, 108], pose: { aim: 1 }, pitch: 72 - y * .8, yaw: x * .6 })]; } },
   /** Take a thing between finger and thumb, carry it, let it go, again and again. */
   pinch: { secs: 10.5, hands: t => { const [k, u] = beat(t, 2.6), side = k % 2 ? 1 : -1, x = mix(-13, 9, ease((u - .75) / .95) * (side > 0 ? -1 : 1) + (side > 0 ? 1 : 0)), high = n => [2, -5, 5, -2][n % 4], y = mix(high(k), high(k + 1), ease((u - 2.05) / .55)) - 4 * Math.sin(clamp((u - .75) / .95, 0, 1) * Math.PI); return [hand(t, 4, { at: [x, y + 4, 110], pose: shapes([[0, 'ready'], [.45, 'pinch', .17], [2.0, 'ready', .14]])(u), pitch: 24, yaw: -18 })]; } },
   /** Close the hand, carry, open. */
@@ -45,4 +47,4 @@ export const SCENES = {
 /** The scene as the rig wants it, with the idle hand in the lap. */
 export const film = name => t => ({ hands: [...SCENES[name].hands(t), ...(SCENES[name].both ? [] : [lap(t)])], sway: [.002 * Math.sin(t * .9), .0015 * Math.sin(t * .6 + 1)] });
 /** What is really so at a moment, hand by hand: joints, the place it acts with, and whether it is closed. */
-export const facts = (name, t) => SCENES[name].hands(t).map(h => { const T = truth(h), size = Math.hypot((T.q[0][0] - T.q[9][0]) * 16 / 9, T.q[0][1] - T.q[9][1]), w = h.pose, pinch = (w.pinch || 0), shut = pinch > .8 || (w.fist || 0) > .75; return { ...T, size, shut, held: pinch + (w.fist || 0), pose: Object.keys(w).sort((a, b) => w[b] - w[a])[0], sure: Math.max(...Object.values(w)) > .97 }; });
+export const facts = (name, t) => SCENES[name].hands(t).map(h => { const T = truth(h), size = Math.hypot((T.q[0][0] - T.q[9][0]) * 16 / 9, T.q[0][1] - T.q[9][1]), w = h.pose, pinch = (w.pinch || 0), shut = pinch > .8 || (w.fist || 0) > .75; return { ...T, size, shut, held: pinch + (w.fist || 0), pose: { aim: 'point' }[Object.keys(w).sort((a, b) => w[b] - w[a])[0]] || Object.keys(w).sort((a, b) => w[b] - w[a])[0], sure: Math.max(...Object.values(w)) > .97 }; });

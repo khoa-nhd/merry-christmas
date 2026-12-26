@@ -28,3 +28,11 @@ test('raising both hands, circling beside a still hand and pinching both hands t
   { const { d, play } = lit(); assert.equal(play(2, t => { d.hand('a', { x: 500 + 110 * Math.cos(t * 7), y: 300 + 40 * Math.sin(t * 7), closed: false, air: true }); d.hand('b', { x: 800, y: 300, closed: false, air: true }); }), 0); }
   { const { d, play } = lit(); assert.equal(play(1, t => put(d, t < .1 ? 550 : Math.max(200, 550 - 1000 * (t - .1)), 300, 300, { closed: t > .08 })), 0); }
 });
+test('a clap counts though a hand is taken for winding, but winding beside a still hand does not clap', () => {
+  const go = f => { const { d, play } = lit(); d.rings.set('a', { id: 'a' }); d.stepRings = () => {}; return play(.8, t => f(d, t)); };
+  assert.equal(go((d, t) => put(d, t < .3 ? 520 : Math.max(120, 520 - 1600 * (t - .3)))), 1);
+  assert.equal(go((d, t) => { d.hand('a', { x: 600 + 110 * Math.cos(t * 7), y: 300, closed: false, air: true }); d.hand('b', { x: 840, y: 300, closed: false, air: true }); }), 0);
+});
+test('a straight finger with the thumb resting along it points, however close the two look from the front', () => {
+  const s = seen(hand([FLAT, CURL, CURL, CURL], [-.30, -1.18, .30]), Math.PI * .42); assert.ok(s.flat < .5, 'they look close: ' + s.flat); assert.ok(s.gap > .45, 'gap ' + s.gap);
+});

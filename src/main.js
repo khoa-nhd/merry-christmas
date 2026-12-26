@@ -62,8 +62,9 @@ const showHands = list => {
   for (const h of list) {
     const late = now - h.at + .012;                                              // the picture was already this old when the answer came
     const at = spot(h), s = skyHands.get(h.id) || {}, sx = at.x + world.margin; let w = winders.get(h.id); if (!w) winders.set(h.id, w = new Winder());
-    w.shut = h.closed ? w.shut ?? h.at : null; if (w.shut !== null && h.at - w.shut > .3) w.reset(); else { w.add(h.at, sx, at.y, h.grown, glass.near(sx, at.y)); if (w.sized !== h.seen) { w.sized = h.seen; w.size(h.seen, h.near); } } const turning = w.on;      // any hand but a closed one can wind
-    const tip = spot(h.tip), pen = h.point && !h.closed && !h.ghost && !turning && tip.y < world.surface(tip.x) - 10; h.pen = pen ? { x: tip.x + world.margin, y: tip.y } : null;     // one finger over the glass writes; down in the snow it is a hand like any other
+    w.shut = h.closed ? w.shut ?? h.at : null; if (w.shut !== null && h.at - w.shut > .3) w.reset(); else { w.add(h.at, sx, at.y, h.grown, glass.near(sx, at.y)); if (w.sized !== h.seen) { w.sized = h.seen; w.size(h.seen, h.near); } }
+    const tip = spot(h.tip), inks = h.point && !h.closed && glass.near(tip.x + world.margin, tip.y); if (inks && w.on) w.reset(); if (decor.time - (decor.clapped ?? -9) < .4) w.reset(); const turning = w.on && !inks;      // any hand but a closed one can wind, and a finger on the mist: round letters are letters
+    const pen = h.point && !h.closed && !h.ghost && !turning && tip.y < world.surface(tip.x) - 10; h.pen = pen ? { x: tip.x + world.margin, y: tip.y } : null;     // one finger over the glass writes; down in the snow it is a hand like any other
     if (!pen) glass.pen(h.id, null); if (pen) wrote.set(h.id, now); h.wipes = h.palm && !turning && !h.ghost && now - (wrote.get(h.id) ?? -9) > .5;      // straight after writing, a hand must be clearly open for a while before it wipes
     { let o = rings.get(h.id); const r = spot(h.rawTip), q = { x: r.x + world.margin, y: r.y, at: h.at, late, fix: moved(h.fixTip) }; if (!o) rings.set(h.id, o = glider(q, camera.flow ? C.pen : null)); else reading(o, q); o.pen = !!pen; }
 
