@@ -21,7 +21,7 @@ export function shape(lm, pinch = 0) {
   const d = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y), broad = Math.max(d(5, 17), d(0, 9) * .62, d(5, 9) * 2.6, 14), stick = (a, b, r) => [lm[a].x, lm[a].y, lm[b].x, lm[b].y, r * broad], fat = .13;
   const palm = [stick(0, 5, .2), stick(0, 9, .24), stick(0, 13, .24), stick(0, 17, .18), stick(5, 17, .17), stick(1, 5, .14), stick(5, 6, fat), stick(9, 10, fat), stick(13, 14, fat), stick(17, 18, fat)];
   const tip = [stick(7, 8, fat * .95), stick(6, 7, fat)]; if (pinch > .3) tip.push(stick(3, 4, fat * 1.1)); const at = { x: KNUCKLES.reduce((s, k) => s + lm[k].x, 0) / 4, y: KNUCKLES.reduce((s, k) => s + lm[k].y, 0) / 4 };
-  const w = lm[0], toward = (k, f, r) => [w.x, w.y, w.x + (lm[k].x - w.x) * f, w.y + (lm[k].y - w.y) * f, r * broad], arm = [toward(5, .55, .2), toward(17, .6, .18), toward(9, -.8, .24)]; return { broad, palm, tip, arm, at };
+  const w = lm[0], toward = (k, f, r) => [w.x, w.y, w.x + (lm[k].x - w.x) * f, w.y + (lm[k].y - w.y) * f, r * broad], arm = [toward(5, .55, .2), toward(17, .6, .18), toward(9, -.8, .24)]; return { broad, palm, tip, arm, at, root: [lm[5].x, lm[5].y], end: [lm[8].x, lm[8].y], pinch };
 }
 /** Points to compare at one level of the pyramid: x, y and how much each counts. ends: also ask that beyond the rim the picture changes there too. */
 function points(sticks, scale, W, H, most, ox, oy) {
@@ -72,7 +72,15 @@ export function loom(a, b, sticks, m, { ox = 0, oy = 0 } = {}) {
 
 /** One hand on its way through the pictures. It starts where the finder saw it (at: that picture's time) and takes a step for every later picture. */
 export class Trail {
-  constructor(id, at, lm, pinch, speed = [0, 0], tipSpeed = speed, usual = 3) { this.usual = usual; this.id = id; this.from = at; this.at = at; this.form = shape(lm, pinch); this.palm = { x: 0, y: 0 }; this.tip = { x: 0, y: 0 }; this.v = [...speed]; this.tv = [...tipSpeed]; this.steps = []; }
+  constructor(id, at, lm, pinch, speed = [0, 0], tipSpeed = speed, usual = 3) { this.usual = usual; this.id = id; this.from = at; this.at = at; this.form = shape(lm, pinch); this.palm = { x: 0, y: 0 }; this.tip = { x: 0, y: 0 }; this.v = [...speed]; this.tv = [...tipSpeed]; this.steps = []; const F = this.form; this.finger = { s: F.tip.map(q => [...q]), r: [...F.root], e: [...F.end], long: 0 }; }
+  /** The finger turns round its knuckle, which goes with the palm. m: how far the palm went, f: how far the middle of the finger piece went. Returns how far the tip went. */
+  turn(m, f) {
+    const g = this.finger; let cx = 0, cy = 0, n = 0; for (const [a, b, c, d] of g.s) { const l = Math.hypot(c - a, d - b) + 1e-3; cx += (a + c) / 2 * l; cy += (b + d) / 2 * l; n += l; } cx /= n; cy /= n;
+    const ux = cx - g.r[0], uy = cy - g.r[1], vx = ux + f.dx - m.dx, vy = uy + f.dy - m.dy, L = Math.hypot(ux, uy), M = Math.hypot(vx, vy); g.long ||= L; let co = 1, si = 0, dx = f.dx, dy = f.dy;
+    if (this.form.pinch <= .3 && L > this.form.broad * .35 && M > 1) { const an = clamp(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy), -.4, .4), z = clamp(clamp(M / L, .9, 1.1) * L, g.long * .55, g.long * 1.12) / L; co = Math.cos(an) * z; si = Math.sin(an) * z; dx = m.dx; dy = m.dy; }
+    const go = (x, y) => { const a = x - g.r[0], b = y - g.r[1]; return [g.r[0] + a * co - b * si + dx, g.r[1] + a * si + b * co + dy]; }, e = go(...g.e), out = { dx: e[0] - g.e[0], dy: e[1] - g.e[1] };
+    g.s = g.s.map(([a, b, c, d, r]) => [...go(a, b), ...go(c, d), r]); g.e = e; g.r = [g.r[0] + m.dx, g.r[1] + m.dy]; return out;
+  }
   /** From picture a to picture b, dt seconds later. Places are in pixels, speeds in pixels a second. */
   step(a, b, at, dt) {
     const { form: F, palm: p, tip: t } = this, go = Math.hypot(...this.v) * dt, gx = this.v[0] * dt, gy = this.v[1] * dt, reach = Math.min(130, 22 + go * .8 + F.broad * .15), guesses = [[gx, gy, 0]]; if (go > 9) guesses.push([0, 0, .5]);
@@ -84,8 +92,8 @@ export class Trail {
       if (apart) bad = left > .45 && (m.off > Math.max(11.5, u * 3.3) || n.off < m.off * .64 || left > .58); else if (n.off < m.off * .58) { bad = true; m = { ...n, off: m.off }; }
       if (bad && apart) m = n.off < m.off * .92 && Math.hypot(n.dx - gx, n.dy - gy) < 12 + go * .7 ? { ...n, off: Math.max(n.off, FLOW.bad) } : { dx: gx, dy: gy, off: m.off };      // it changes its shape: go with the wrist, or if that is no surer, on as before
     }
-    const z = !bad && m.off < 24 ? loom(a, b, F.palm, m, { ox: p.x, oy: p.y }) : 0; const rel = [(this.tv[0] - this.v[0]) * dt, (this.tv[1] - this.v[1]) * dt], f = find(a, b, F.tip, [[m.dx + rel[0], m.dy + rel[1], 0], [m.dx, m.dy, .2]], { reach: Math.min(26, 7 + F.broad * .12 + Math.hypot(...rel) * .5), ox: t.x, oy: t.y, top: 2, stiff: 4 }) || m;
-    p.x += m.dx; p.y += m.dy; t.x += f.dx; t.y += f.dy; const k = Math.min(1, dt * 26); this.v[0] += (m.dx / dt - this.v[0]) * k; this.v[1] += (m.dy / dt - this.v[1]) * k; this.tv[0] += (f.dx / dt - this.tv[0]) * k; this.tv[1] += (f.dy / dt - this.tv[1]) * k;
+    const z = !bad && m.off < 24 ? loom(a, b, F.palm, m, { ox: p.x, oy: p.y }) : 0; const rel = [(this.tv[0] - this.v[0]) * dt, (this.tv[1] - this.v[1]) * dt], f = find(a, b, this.finger.s, [[m.dx + rel[0], m.dy + rel[1], 0], [m.dx, m.dy, .2]], { reach: Math.min(26, 7 + F.broad * .12 + Math.hypot(...rel) * .5), ox: 0, oy: 0, top: 2, stiff: 14 }) || m; const mv = this.turn(m, f);
+    p.x += m.dx; p.y += m.dy; t.x += mv.dx; t.y += mv.dy; const k = Math.min(1, dt * 26); this.v[0] += (m.dx / dt - this.v[0]) * k; this.v[1] += (m.dy / dt - this.v[1]) * k; this.tv[0] += (mv.dx / dt - this.tv[0]) * k; this.tv[1] += (mv.dy / dt - this.tv[1]) * k;
     this.at = at; const s = { at, x: p.x, y: p.y, tx: t.x, ty: t.y, off: m.off, toff: f.off, z, bad }; this.steps.push(s); return s;
   }
 }

@@ -1,6 +1,6 @@
 /** What a hand is doing: open, a fist, a pinch, one finger or two. Each look at the hand gives a chance for every pose; the belief gathers them over time.
  *  Clear looks change its mind in two (under a tenth of a second); one or two wrong ones, or a blurred moment, do not. No browser parts here. */
-export const POSE = { bend: .8, width: .04, enter: .35, exit: .47, soft: .032, doubt: .03, change: .05, yes: .8, no: .2, hold: .45, flick: .7 };
+export const POSE = { bend: .8, width: .04, enter: .35, exit: .42, soft: .032, doubt: .03, change: .05, yes: .8, no: .2, hold: .45, flick: .7 };
 export const NAMES = ['open', 'fist', 'pinch', 'point', 'two'];
 const sig = v => 1 / (1 + Math.exp(-v)), mid3 = (a, b, c) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
 /** How stretched each of the four fingers is, 0 to 1. The length from knuckle to tip against the length along the joints works whichever way a finger points, also straight at the camera.
@@ -16,12 +16,13 @@ export function chances([a, b, c, d], gap, closed) {
 }
 export class Pose {
   constructor() { this.b = [.6, .1, .1, .1, .1]; this.closed = this.fist = this.point = this.two = false; this.open = 0; }
-  /** trust: 1 for a sharp picture, less while the hand is a blur. dt: seconds since the last look. */
+  /** When looks come rarely, on a busy computer, each one counts for more: waiting for the usual two or three would take half a second.
+   *  trust: 1 for a sharp picture, less while the hand is a blur. dt: seconds since the last look. */
   read(fingers, gap, trust = 1, dt = .045, flick = false) {
-    const L = chances(fingers, gap, this.closed), busy = this.closed && L[1] + L[2] < .5 || this.point && L[3] < .5; if (busy) trust *= flick ? POSE.flick : POSE.hold;      // dropping a thing or lifting the pen by mistake is worse than doing it a moment late
+    const L = chances(fingers, gap, this.closed), rare = Math.max(0, Math.min(1, (dt - .06) / .06)), yes = POSE.yes - .32 * rare, busy = this.closed && L[1] + L[2] < .5 || this.point && L[3] < .5; if (busy) trust *= Math.max(flick ? POSE.flick : POSE.hold, .85 * rare);      // dropping a thing or lifting the pen by mistake is worse than doing it a moment late
     const n = NAMES.length, change = Math.min(.3, POSE.change * Math.max(.6, dt / .045)); let sum = 0;
     this.b = this.b.map((v, i) => { const p = (v * (1 - change) + change / n) * (L[i] + POSE.doubt) ** trust; sum += p; return p; }).map(v => v / sum);
-    const [open, fist, pinch, point, two] = this.b, shut = fist + pinch; this.closed = this.closed ? shut > POSE.no : shut > POSE.yes; if (fist > pinch * 2.5) this.fist = true; else if (pinch > fist * 2.5) this.fist = false;
-    this.point = !this.closed && (this.point ? point > POSE.no : point > POSE.yes); this.two = !this.closed && !this.point && (this.two ? two > POSE.no : two > POSE.yes); this.open = open > POSE.yes ? this.open + 1 : 0; return this;
+    const [open, fist, pinch, point, two] = this.b, shut = fist + pinch; this.closed = this.closed ? shut > POSE.no : shut > yes; if (fist > pinch * 2.5) this.fist = true; else if (pinch > fist * 2.5) this.fist = false;
+    this.point = !this.closed && (this.point ? point > POSE.no : point > yes); this.two = !this.closed && !this.point && (this.two ? two > POSE.no : two > yes); this.open = open > POSE.yes ? this.open + 1 : 0; return this;
   }
 }

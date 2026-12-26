@@ -13,8 +13,11 @@ export class HandTracks {
   /** What one hand looks like: 21 points {x,y} in [0,1], the model's own 3D hand `w`, aspect: image width/height. */
   look(lm, w, aspect) {
     const d = (a, b) => Math.hypot((lm[a].x - lm[b].x) * aspect, lm[a].y - lm[b].y), d3 = w && ((a, b) => Math.hypot(w[a].x - w[b].x, w[a].y - w[b].y, w[a].z - w[b].z)), size = Math.max(.03, d(0, 9)), mid = k => KNUCKLES.reduce((s, i) => s + lm[i][k], 0) / 4;      // the knuckles: they stay put when the fingers open or close
-    const xs = lm.map(p => p.x), ys = lm.map(p => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), flat = d(4, 8) / size, gap = d3 ? Math.max(Math.min(flat, 1.5 * d3(4, 8) / Math.max(1e-6, d3(0, 9))), .75 * d3(4, 8) / Math.max(1e-6, d3(0, 9))) : flat;      // finger and thumb may only seem to touch, one behind the other: both views must agree
-    return { lm, x: mid('x'), y: mid('y'), size, fingers: stretched(lm, w, aspect), gap, flat, near: this.near(lm, w, aspect), cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, span: Math.max((x1 - x0) * aspect, y1 - y0) };
+    const xs = lm.map(p => p.x), ys = lm.map(p => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), near = this.near(lm, w, aspect), flat = d(4, 8) / Math.max(size, d3 ? near * d3(0, 9) : 0), fingers = stretched(lm, w, aspect), gap = d3 ? Math.max(Math.min(flat, 1.5 * d3(4, 8) / Math.max(1e-6, d3(0, 9))), .75 * d3(4, 8) / Math.max(1e-6, d3(0, 9))) : flat;      // finger and thumb may only seem to touch, one behind the other: both views must agree. A palm tipped towards the camera looks short: it counts as long as it really is
+    if (d3) {                                                                    // the other fingers folded: a bent index reaching far beyond them pinches. In a real fist the finder sees it out by as much as .35, and that is still a fist
+      const f = fingers[0], far = 1 / (1 + Math.exp((.46 - (d3(0, 8) - Math.max(d3(0, 12), d3(0, 16))) / Math.max(1e-6, d3(0, 9))) / .025)), folded = 1 - Math.max(fingers[1], fingers[2]); fingers[0] = f + (1 - f) * far; if (f < .6) fingers[0] *= 1 - .8 * folded * (1 - far);
+    }
+    return { lm, x: mid('x'), y: mid('y'), size, fingers, gap, flat, near, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, span: Math.max((x1 - x0) * aspect, y1 - y0) };
   }
   /** How big a metre looks there, so how near the hand is, whatever it is doing: the flat hand against the model's 3D one. */
   near(lm, w, aspect) { if (!w) return 0; let a = 0, b = 0; const m = [0, 0, 0, 0]; for (let i = 0; i < 21; i++) { m[0] += lm[i].x * aspect / 21; m[1] += lm[i].y / 21; m[2] += w[i].x / 21; m[3] += w[i].y / 21; } for (let i = 0; i < 21; i++) { a += (lm[i].x * aspect - m[0]) ** 2 + (lm[i].y - m[1]) ** 2; b += (w[i].x - m[2]) ** 2 + (w[i].y - m[3]) ** 2; } return Math.sqrt(a / Math.max(1e-9, b)); }
@@ -63,11 +66,11 @@ export class HandTracks {
     return { x: (p.x + t.cx + t.vx * go) * aspect, y: p.y + t.cy + t.vy * go, side: Math.min(1.1, Math.max(.26, t.side + Math.max(0, t.miss - 3) * .08)) };
   }
   feed(t, s, now) {
-    const dt = Math.max(.004, now - t.at), aspect = this.aspect || 1.78, alone = !(now - (t.flowedAt ?? -9) < .5); t.at = now; t.miss = 0; let sure = true; if (!atEdge(s, EDGE.rest) || Math.hypot(t.vx, t.vy) > EDGE.still || t.edge === undefined) t.edge = now; t.cx = s.cx - s.x; t.cy = s.cy - s.y; t.span = t.span ? t.span + (s.span - t.span) * .4 : s.span; t.near = s.near; t.gap = s.gap;
+    const dt = Math.max(.004, now - t.at), aspect = this.aspect || 1.78, alone = !(now - (t.flowedAt ?? -9) < .5), lost = t.miss > 0; t.at = now; t.miss = 0; let sure = true; if (!atEdge(s, EDGE.rest) || Math.hypot(t.vx, t.vy) > EDGE.still || t.edge === undefined) t.edge = now; t.cx = s.cx - s.x; t.cy = s.cy - s.y; t.span = t.span ? t.span + (s.span - t.span) * .4 : s.span; t.near = s.near; t.gap = s.gap;
     const first = !t.palm; if (first) { const a = this.act(s.lm, s.flat); t.palm = new Spot(s.x, s.y, now); t.tip = new Spot(a.x, a.y, now); }
     else if (alone) { t.palm.set(s.x, s.y, now); t.vx = t.palm.vx; t.vy = t.palm.vy; }      // no flow (yet): the finder's word alone
     else sure = t.palm.read(s.x, s.y, now, aspect);
-    const go = Math.hypot(t.vx * aspect, t.vy); t.pose.read(s.fingers, s.gap, (sure ? 1 : .5) / (1 + Math.min(.6, Math.max(0, go - .6) * .4)), dt, go > .9);      // a blurred hand is read less surely
+    const go = Math.hypot(t.vx * aspect, t.vy); t.pose.read(s.fingers, s.gap, (sure ? 1 : .5) / (1 + Math.min(.6, Math.max(0, go - .6) * .4)), lost ? Math.min(dt, .06) : dt, go > .9);      // a blurred hand is read less surely
     if (!first && (t.pose.point && s.fingers[0] < .4 || t.pose.closed && s.gap > .45 && !t.pose.fist)) return;      // still writing, but this look says the finger is folded: it is wrong, and so is its fingertip
     const a = this.act(s.lm, s.flat, t.pose.point || t.pose.two), good = first || (alone ? (t.tip.set(a.x, a.y, now), true) : t.tip.read(a.x, a.y, now, aspect)); if (!sure || !good) return;
     t.seed = { id: t.id, at: now * 1000, lm: s.lm.map(p => [p.x, p.y]), pinch: a.k * 2, v: t.palm.pace(now), tv: t.tip.pace(now) };      // the flow goes on from here, with this shape of hand

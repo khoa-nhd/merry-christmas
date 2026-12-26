@@ -37,7 +37,7 @@ export class HandCamera {
     };
   }
   async lookFace(v) {
-    const at = performance.now(); if (this.faceBusy || at - this.faceAt < (this.mouth.since !== null ? 100 : this.tracks.busy() ? 450 : 160) * (this.light ? 1.6 : 1)) return; this.faceBusy = true; this.faceAt = at;      // now and then is enough for a mouth, and keeps the hands quick
+    const at = performance.now(); if (this.faceBusy || at - this.faceAt < (this.mouth.since !== null ? 100 : this.tracks.tracks.length ? 450 : 160) * (this.light ? 1.6 : 1)) return; this.faceBusy = true; this.faceAt = at;      // now and then is enough for a mouth, and keeps the hands quick
     const W = v.videoWidth, H = v.videoHeight, q = faceCut(this.mouth, W, H, this.tries = this.mouth.x === null ? (this.tries || 0) + 1 : 0);
     try { const image = await createImageBitmap(v, q.x, q.y, q.side, q.side, { resizeWidth: 320, resizeHeight: 320 }); this.faceWorker.postMessage({ image, at, cut: { x: q.x / W, y: q.y / H, w: q.side / W, h: q.side / H } }, [image]); } catch { this.faceBusy = false; }
   }

@@ -4,7 +4,7 @@ import { gather, flung } from '../glide.js';
 import { TREE, reach, onTree, THINGS, HANG, GIFTS, STAR } from './shapes.js';
 /** The rules of play in the air: grow trees, hang things, lights, sprays, zoom. Positions are screen pixels at 720 tall; no drawing here.
  *  Tell it about every hand each frame with hand(id, {x, y, closed, fist, point, air}); `air` is false while the hand is busy with snow or mist. */
-export const D = { trees: 1, size: .88, hold: .45, throwAt: 800, turns: 2, wrapTurns: 2.5, reachX: 260, whole: .97, front: 36, onTree: 60, clapNear: 190, clapSpeed: 520, spray: 13, finale: 5, show: 17, again: 60, raise: .8, high: 330, ready: .7, both: .5, calm: 1.1, iceAgain: 8 };
+export const D = { trees: 1, size: .88, hold: .45, throwAt: 800, turns: 2, wrapTurns: 2.5, reachX: 260, whole: .97, front: 36, onTree: 60, clapSpeed: 350, clapAhead: .1, spray: 13, finale: 5, show: 17, again: 60, raise: .8, high: 330, ready: .7, both: .5, calm: 1.1, iceAgain: 8 };
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = t => t * t * (3 - 2 * t), wrap = a => a - TAU * Math.round(a / TAU);
 /** Adds `d` of height to the built part lo..hi: first towards the hand at `t`, the rest on both sides (`up` of it upward), and what meets the foot or the tip goes the other way. */
 function spread(lo, hi, d, t, up = .5) {
@@ -40,14 +40,14 @@ export class Decor {
   // ---------- hands ----------
   hand(id, h) {
     let m = this.hands.get(id); if (!m) this.hands.set(id, m = { id, circle: new Circler(), closed: false, x: h.x, y: h.y, held: null, spin: 0, charge: 0 });
-    Object.assign(m, { px: m.x, py: m.y, x: h.x, y: h.y, point: h.point, two: h.two, palm: h.palm, mouse: h.mouse, fist: h.fist, air: h.air, wind: h.mouse ? null : h.wind, was: m.closed, closed: h.closed, fresh: true });
-    if (h.closed && m.was && h.fist && m.mode === 'hold' && m.made && m.age < .35) { m.mode = 'fist'; m.charge = 0; m.held = null; }   // the fingers were only on their way to a fist
+    Object.assign(m, { px: m.x, py: m.y, x: h.x, y: h.y, point: h.point, two: h.two, palm: h.palm, size: h.size, mouse: h.mouse, fist: h.fist, air: h.air, wind: h.mouse ? null : h.wind, was: m.closed, closed: h.closed, fresh: true });
+    if (h.closed && m.was && h.fist && m.mode === 'hold' && m.made && m.age < .6) { m.mode = 'fist'; m.charge = 0; m.held = null; }   // the fingers were only on their way to a fist
     if (h.closed && !m.was) this.close(m, h); if (!h.closed && m.was) this.open(m);
   }
   /** Is this hand holding something of ours, so the snow should leave it alone? */
   cancel(id) { const m = this.hands.get(id); if (m) { this.letGo(m); if (m.held) this.drop(m); m.mode = null; } }
   busy(id) { const m = this.hands.get(id); return !!m && (!!m.held || !!m.carry || m.mode === 'fist' || m.mode === 'zoom'); }
-  leave(id, thrown = false) { const m = this.hands.get(id); if (!m) return; for (const o of this.hands.values()) if (o !== m) this.clapCheck(m, o, 60); this.letGo(m, thrown); if (m.held) this.drop(m); this.hands.delete(id); }
+  leave(id, thrown = false) { const m = this.hands.get(id); if (!m) return; this.letGo(m, thrown); if (m.held) this.drop(m); this.hands.delete(id); }
   close(m, h) {
     m.mode = null; m.age = 0; if (!h.air) return; const on = this.front.findLast?.(i => Math.hypot(i.x - m.x, i.y - m.y) < i.r + 16);
     const big = !on && this.giantAt(m.x, m.y); if (h.fist && !on && !big) { m.mode = 'fist'; m.charge = 0; return; }
@@ -174,7 +174,13 @@ export class Decor {
   /** A point of the ring: angle 0 is the side facing whoever looks, however the scene has been turned. */
   onRing(g, a, y = g.y) { const b = a - this.cam.yaw; return { x: g.x + g.r * Math.sin(b), y, z: g.z + g.r * Math.cos(b) }; }
   lights(on = !this.on) { if (!this.trees.some(t => t.grow > .95)) return false; this.on = on; this.say(on ? 'lights' : 'dark', this.W / 2); return true; }
-  clapCheck(a, b, extra = 0) { if (a.closed || b.closed || a.point || b.point || this.time - this.clapped < 1) return; const d = Math.hypot(a.x - b.x, a.y - b.y), k = a.shut === b ? a.closing : b.shut === a ? b.closing : 0; if (d < D.clapNear + extra && k > D.clapSpeed) { this.clapped = this.time; this.lights(); } }
+  /** Two hands clap when they come together from well apart, quickly and at about the same height. It is told a moment ahead: hands that cover each other are not seen to meet. Distances go by how big the hands look. */
+  clapCheck(a, b) {
+    const t = this.time, d = Math.hypot(a.x - b.x, a.y - b.y), near = clamp((a.size || 95) + (b.size || 95), 130, 360); if (a.shut !== b) { a.shut = b; a.hist = []; a.armed = false; } const h = a.hist; h.push([t, d, (a.y + b.y) / 2, a.x, b.x]); while (t - h[0][0] > .35) h.shift(); for (const m of [a, b]) if (!m.closed && !m.point) m.openAt = t; else if (m.closed && d > near * 1.35) m.openAt = -9; if (d > near * 1.35) a.armed = true;
+    if (!a.armed || t - this.clapped < .6 || Math.abs(a.y - b.y) > near * .8 || [a, b].some(m => m.held || m.carry || t - (m.openAt ?? -9) > .3 || this.rings.has(m.id))) return; let top = h[0]; for (const s of h) if (s[1] >= top[1]) top = s;
+    if (Math.abs((a.y + b.y) / 2 - top[2]) > (top[1] - d) * .6 || Math.min(Math.abs(a.x - top[3]), Math.abs(b.x - top[4])) < (top[1] - d) * .15) return;      // both rising to call Santa, or one circling beside a still one
+    const fell = top[1] - d, rate = fell / Math.max(1 / 60, t - top[0]); if (fell > near * .7 && rate > D.clapSpeed && d - rate * D.clapAhead < near) { a.armed = false; this.clapped = t; this.lights(); }
+  }
   zooming() { return !!this.pair; }
   /** Santa comes when called, tree or no tree, unless he is on his way already. */
   santa() { if (this.time - (this.came ?? -99) < D.show) return false; this.came = this.time; for (const t of this.trees) if (t.done !== undefined) t.done = this.time; this.say('finale', this.W / 2); return true; }
@@ -191,7 +197,7 @@ export class Decor {
       const was = used[0], [size] = move(0); this.cam.scale(clamp(size / was, .8, 1.25)); this.cam.turn(move(1)[1] * .006 + clamp(move(3)[1], -.2, .2) * .8, move(2)[1] * .0022);
     } else this.pair = null;
     const up = list.filter(m => m.palm && !m.closed && m.y < D.high && Math.hypot(m.vx || 0, m.vy || 0) < 260); this.raised = up.length === 2 ? (this.raised || 0) + dt : Math.max(0, (this.raised || 0) - dt * 2); if (this.raised > D.raise && this.santa()) this.raised = 0;      // both hands held high call Santa
-    const [a, b] = list.filter(m => !m.mouse); if (b) { const d = Math.hypot(a.x - b.x, a.y - b.y); if (a.shut === b) a.closing = Math.max(a.closing * Math.exp(-dt * 5), (a.gap - d) / dt * .5 + a.closing * .5 * Math.exp(-dt * 5)); else { a.shut = b; a.closing = 0; } a.gap = d; this.clapCheck(a, b); }
+    const [a, b] = list.filter(m => !m.mouse); if (b) this.clapCheck(a, b);
 
     for (const t of this.trees) {
       t.idle += dt; if (t.to < 1 && t.idle > .9) {                                 // left half made: most of one finishes itself from both ends, a small beginning fades away

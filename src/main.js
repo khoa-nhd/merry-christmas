@@ -39,7 +39,7 @@ function feedSky(dt) {
     if (h.mouse) { decor.hand(id, { x, y, closed: h.closed, mouse: true, fist: false, point: true, air: h.closed || freeAir(x, y) }); continue; }
     const ring = rings.get(id), wind = winders.get(id)?.take(now) || null; h.winds = wind ? now : h.winds; const turning = now - (h.winds ?? -9) < .35;
     if (ring && (h.closed && (!h.fist || h.off && decor.hands.get(id)?.mode === 'hold') || h.hold)) { h.off = hold(h.off, { x, y }, ring, dt); x += h.off.x; y += h.off.y; } else { h.off = null; if (ring && (h.point || h.two) && !turning) { x = ring.x; y = ring.y; } }      // it acts with the fingertips; an open hand, a fist and a winding hand with the palm
-    decor.hand(id, { x, y, closed: h.grip === 'air', fist: h.fist, point: h.point, two: h.two && !turning, palm: h.palm && !turning, air: h.grip === 'air' || openAir(x, y), wind }); h.hold = false; h.x = x; h.y = y;
+    decor.hand(id, { x, y, closed: h.grip === 'air', fist: h.fist, point: h.point, two: h.two && !turning, palm: h.palm && !turning, size: h.size, air: h.grip === 'air' || openAir(x, y), wind }); h.hold = false; h.x = x; h.y = y;
   }
 }
 /** What each hand is doing, drawn where it acts, so nobody has to guess what the computer sees. */
@@ -70,7 +70,7 @@ const showHands = list => {
     // a hand that closes in the free air belongs to the trees until it opens; a fist lowered into the snow turns back to rolling
     const tx = tip.x + world.margin; if (h.closed && !s.closed) { s.grip = world.pointers.get(h.id)?.held || !(openAir(sx, at.y) && openAir(tx, tip.y) || thingAt(tx, tip.y) || thingAt(sx, at.y)) ? 'snow' : 'air'; }
     if (!h.closed) { if (s.closed) s.hold = s.grip === 'air' && !!s.off; s.grip = null; } else if (s.grip === 'air' && h.fist && at.y > world.surface(at.x) - 12) { s.grip = 'snow'; decor.cancel(h.id); }
-    s.hold &&= !h.closed; s.closed = h.closed; s.fist = h.fist; s.point = h.point && !h.closed; s.two = h.two; s.palm = h.palm; skyHands.set(h.id, s); const up = s.grip === 'air';
+    s.hold &&= !h.closed; s.closed = h.closed; s.fist = h.fist; s.point = h.point && !h.closed; s.two = h.two; s.palm = h.palm; s.size = h.near ? h.near * .085 * box.h * k : undefined; skyHands.set(h.id, s); const up = s.grip === 'air';
     world.setPointer(h.id, { ...spot({ x: h.rawX, y: h.rawY }), fix: moved(h.fix), idle: pen || up || turning || h.ghost, hidden: true, tip, closed: h.closed && !up, at: h.at, late, follow: C.hand.follow, how: camera.flow ? C.sure : null });
   }
   hands = list;
@@ -145,7 +145,7 @@ function keepUp(now) {
   if (!camera.stream || !document.body.classList.contains('live') || document.hidden) { checked = now; camera.check(1); slowCam = slowRead = 0; return; }
   const secs = (now - checked) / 1000; if (secs < 2) return; checked = now; const h = camera.check(secs);
   if (readout) readout.textContent = `camera ${h.cam.toFixed(0)}/s  hands ${h.reads.toFixed(0)}/s  detect ${h.ms.toFixed(0)}ms  delay ${h.lag.toFixed(0)}ms  drawing ${(stats.frames - (keepUp.f || 0)) / secs | 0}/s  ${video.videoWidth}x${video.videoHeight}${camera.light ? '  light' : ''}`; keepUp.f = stats.frames;
-  slowCam = h.cam < 20 ? slowCam + 1 : 0; slowRead = h.cam >= 12 && h.reads < 9 ? slowRead + 1 : 0;
+  slowCam = h.cam < 20 ? slowCam + 1 : 0; slowRead = h.cam >= 12 && (h.reads < 9 || h.reads < 99 && h.ms > 90) ? slowRead + 1 : 0;
   if (slowCam >= 2) { slowCam = 0; if (!shrunk) { shrunk = true; camera.smaller(); } else if (!told.has('dark')) { told.add('dark'); say(HINT.dark); } }
   if (slowRead >= 2 && !camera.light) { camera.light = true; view.cap = 1; view.resize(); stage.detail(1); }                 // give the graphics card back to the hands
 }
