@@ -24,8 +24,8 @@ const BOOTH = 240;                                                              
 /** The scene behind the snow: draws what Decor says is there. */
 export class Stage {
   constructor(canvas) {
-    this.lamp = new Lamp(canvas, .38); this.cam = new Camera(); this.pops = []; this.show = null; this.level = 1; this.trail = new Trail(); this.wish = 18; this.star = null; this.wind = new Float32Array(25); this.gust = new Float32Array(25); this.lanterns = []; this.owed = 0; this.volley = 0; this.lit = false; this.puff = 0; this.live = false; this.veil = 0; this.train = null; this.nextTrain = 0; this.low = 0; this.sharp = 1.25;
-    this.shape = { trees: lazily([0, 1, 2], i => S.tree(i + 1)), garland: S.garland(), lights: S.lights(), head: S.head(), moon: S.moon(), land: F.land(), core: F.core(), paper: F.lantern(), bodies: S.THINGS.map(t => F.body(t, nth(t), .42)), close: [], lantern: S.lantern(), nose: S.gleam([1, .16, .14]), lamp: S.gleam([1, .84, .52]), crystals: [1, 2, 3, 4, 5].map(i => S.crystal(50 + i)), sky: S.sky(), flurry: S.flurry(), things: S.THINGS.map(S.thing), giants: lazily(GIANTS, giant), fill: {}, team: {}, express: [], spark: sparks(90, 3, [S.COLOR.gold, S.COLOR.white, S.COLOR.red, S.COLOR.blue]) };
+    this.lamp = new Lamp(canvas, .38); this.cam = new Camera(); this.pops = []; this.show = null; this.level = 1; this.trail = new Trail(); this.wish = 18; this.star = null; this.wind = new Float32Array(25); this.gust = new Float32Array(25); this.lit = false; this.puff = 0; this.live = false; this.veil = 0; this.train = null; this.nextTrain = 0; this.low = 0; this.sharp = 1.25; this.plain = true;
+    this.shape = { trees: lazily([0, 1, 2], i => S.tree(i + 1)), garland: S.garland(), lights: S.lights(), head: S.head(), moon: S.moon(), land: F.land(), core: F.core(), bodies: S.THINGS.map(t => F.body(t, nth(t), .42)), close: [], nose: S.gleam([1, .16, .14]), lamp: S.gleam([1, .84, .52]), crystals: [1, 2, 3, 4, 5].map(i => S.crystal(50 + i)), sky: S.sky(), flurry: S.flurry(), things: S.THINGS.map(S.thing), giants: lazily(GIANTS, giant), fill: {}, team: {}, express: [], spark: sparks(90, 3, [S.COLOR.gold, S.COLOR.white, S.COLOR.red, S.COLOR.blue]) };
     this.shape.windows = S.windows(this.shape.land.shines); this.frames = new Map();
   }
   /** Where single things have their picture taken. */
@@ -34,17 +34,22 @@ export class Stage {
   resize(W, cap) { if (cap) this.sharp = Math.min(this.sharp, cap); if (this.lamp.g) { if (cap) this.lamp.glow = 0; this.lamp.resize(this.sharp); } this.W = W; this.cam.place(W); }
   /** Coarser (1) or finer (-1) by one step. False when there is no such step. */
   detail(way) { const L = [1.25, 1, .82, .68], real = v => Math.min(devicePixelRatio || 1, v); let i = L.indexOf(this.sharp); if (i < 0 || !this.lamp.ok) return false; do i += way; while (L[i] && real(L[i]) === real(this.sharp)); if (!L[i]) return false; this.sharp = L[i]; this.lamp.resize(this.sharp); return true; }
+  /** The whole scene as it first was, points of light on plain dark, or the solid winter village. The old clouds are fetched the first time they are asked for. */
+  async classic(on) {
+    if (on && !this.old) { const [C, G, D] = await Promise.all([import('./classic/shapes.js'), import('./classic/giants.js'), import('./classic/sleigh.js')]); this.old ??= { trees: lazily([0, 1, 2], i => C.tree(i + 1)), garland: C.garland(), lights: C.lights(), head: C.head(), things: C.THINGS.map(C.thing), giants: lazily(G.GIANTS, G.giant), forest: C.forest(), sky: C.sky(), sled: D.sleigh(fromDrawing), dust: sparks(160, 8, [S.COLOR.gold, S.COLOR.white]) }; }
+    this.plain = on;
+  }
   /** A picture of a thing, for the ones held or lying in front of everything. turn: 0..8, how far it has swung. */
   picture(thing, turn) {
-    const key = thing.id * 16 + turn; let c = this.frames.get(key); if (c) return c; if (!this.booth.ok) return null;
-    this.booth.begin({ yaw: 0, pitch: .10, cx: 360, cy: 360, unit: 118 * 720 / 176, zoom: 1, dist: 11 }, 1); const spin = (turn - 4) * .19 + (thing.kind === 'gift' ? .5 : 0), mesh = this.shape.close[thing.id] ||= F.body(thing, nth(thing)); const star = thing === S.STAR; if (mesh) this.booth.solids([{ mesh, spin, light: star ? .82 : 1.08 }]); this.booth.draw(this.shape.things[thing.id], { spin, light: star ? .45 : 1.2 });
+    const old = this.plain && this.old, key = thing.id * 16 + turn + (old ? 4096 : 0); let c = this.frames.get(key); if (c) return c; if (!this.booth.ok) return null;
+    this.booth.begin({ yaw: 0, pitch: old ? .06 : .10, cx: 360, cy: 360, unit: 118 * 720 / 176, zoom: 1, dist: 11 }, 1); const spin = (turn - 4) * .19 + (thing.kind === 'gift' && !old ? .5 : 0), mesh = old ? null : this.shape.close[thing.id] ||= F.body(thing, nth(thing)); const star = thing === S.STAR; if (mesh) this.booth.solids([{ mesh, spin, light: star ? .82 : 1.08 }]); this.booth.draw((old || this.shape).things[thing.id], { spin, light: old ? 1.35 : star ? .45 : 1.2 });
     c = document.createElement('canvas'); c.width = c.height = BOOTH; c.getContext('2d').drawImage(this.booth.cv, 0, 0); this.frames.set(key, c); return c;
   }
   pop(x, y, size = 1) { this.pops.push({ x, y, size, age: 0 }); }
   /** What the first picture does not need is made afterwards in the quiet moments, one piece at a time. Asked for early, all of it at once. */
   prepare(idle) {
     const s = this.shape, l = this.lamp, up = m => { if (l.ok && m) l.mesh(m); return m; }, cloud = c => { if (l.ok) l.cloud(c); }, put = (o, k, make) => () => { o[k] ??= up(make()); };
-    this.chores ??= [() => this.booth, () => cloud(this.greet = greeting()), ...[0, 1, 2].map(i => () => cloud(s.trees[i])), ...GIANTS.flatMap(k => [() => { this.solid(k); }, () => cloud(s.giants[k])]), ...S.THINGS.map(t => () => { s.close[t.id] ||= F.body(t, nth(t)); }), ...Object.entries({ sled: F.sleigh, deer: F.reindeer, leg: F.leg, rein: F.rein }).map(([k, f]) => put(s.team, k, f)), ...[F.engine, F.coach, () => F.coach([.05, .30, .16]), () => F.coach([.10, .22, .50])].map((f, i) => put(s.express, i, f))];
+    this.chores ??= [() => this.booth, () => cloud(this.greet = greeting()), ...[0, 1, 2].map(i => () => this.old && cloud(this.old.trees[i])), ...GIANTS.map(k => () => this.old && cloud(this.old.giants[k])), ...[0, 1, 2].map(i => () => cloud(s.trees[i])), ...GIANTS.flatMap(k => [() => { this.solid(k); }, () => cloud(s.giants[k])]), ...S.THINGS.map(t => () => { s.close[t.id] ||= F.body(t, nth(t)); }), ...Object.entries({ sled: F.sleigh, deer: F.reindeer, leg: F.leg, rein: F.rein }).map(([k, f]) => put(s.team, k, f)), ...[F.engine, F.coach, () => F.coach([.05, .30, .16]), () => F.coach([.10, .22, .50])].map((f, i) => put(s.express, i, f))];
     const go = () => { if (idle && l.g && !l.lost && !l.ok) { setTimeout(() => idle(go), 120); return; } const job = this.chores.shift(); if (!job) return; job(); if (idle) idle(go); else go(); }; go();
   }
   solid(k) { const f = this.shape.fill; if (!(k in f)) { f[k] = filling(k); if (f[k] && this.lamp.ok) this.lamp.mesh(f[k]); } return f[k]; }
@@ -54,17 +59,17 @@ export class Stage {
   get celebrating() { return this.show ? clamp01(Math.min(this.show.age / 1.2, (17 - this.show.age) / 2)) : 0; }
 
   draw(decor, dt, t) {
-    const l = this.lamp, cam = this.cam, s = this.shape; if (!l.ok) return; if (!this.shown) { this.shown = true; l.cv.style.opacity = 1; } cam.step(dt); l.begin(cam, t);
-    this.veil += ((this.live ? 1 : 0) - this.veil) * (1 - Math.exp(-dt * 2.5)); this.night(decor, dt, t); l.draw(s.sky, { light: 1 - .3 * this.veil }); this.firm(decor, dt, t); l.draw(s.windows, { light: 1 }); this.far(decor, dt, t); { const y = t * .24 % 7; for (const o of [0, 7]) l.draw(s.flurry, { y: o - y, spin: t * .012 }); }
+    const l = this.lamp, cam = this.cam, s = this.shape, old = this.plain && this.old, look = old || s; if (!l.ok) return; if (!this.shown) { this.shown = true; l.cv.style.opacity = 1; } cam.step(dt); if (l.glow) l.glow = this.plain ? .38 : .22; l.begin(cam, t);
+    this.veil += ((this.live ? 1 : 0) - this.veil) * (1 - Math.exp(-dt * 2.5)); if (!this.plain) { this.night(decor, dt, t); l.draw(s.sky, { light: 1 - .3 * this.veil }); } else if (old) { l.draw(old.sky); l.draw(old.forest); } this.firm(decor, dt, t); if (!this.plain) l.draw(s.windows, { light: .7 }); this.far(decor, dt, t); { const y = t * .24 % 7; for (const o of [0, 7]) l.draw(s.flurry, { y: o - y, spin: t * .012 }); }
     const order = decor.trees.map(tree => ({ tree, d: cam.project(tree.x, 0, tree.z).depth })).sort((a, b) => a.d - b.d);
     for (const { tree } of order) {
       // a small beginning left to die goes out with no last blink
       const at = { x: tree.x, z: tree.z, spin: tree.spin }, dim = (1 + .25 * this.celebrating) * (tree.dying ? clamp01(tree.grow / .15) : 1);
-      l.draw(s.trees[tree.seed % 3], { ...at, from: needles(tree.lo), grow: needles(tree.hi), light: dim }); if (tree.wrap > .003) l.draw(s.garland, { ...at, from: along(tree.wrapLo), grow: along(tree.wrapHi), light: dim }); if (tree.light > .01) l.draw(s.lights, { ...at, from: tree.lo, grow: Math.min(tree.hi, tree.light * 1.25), light: Math.min(1, tree.light * 2.2) * dim });      // they come on one after another, from the foot to the tip
-      for (const i of tree.items) if (i.age >= 0) l.draw(s.things[i.thing.id], { ...this.hung(decor, tree, i, t), light: i.thing === S.STAR ? .85 + tree.light * .35 : 1 });
+      l.draw(look.trees[tree.seed % 3], { ...at, from: needles(tree.lo), grow: needles(tree.hi), light: dim }); if (tree.wrap > .003) l.draw(look.garland, { ...at, from: along(tree.wrapLo), grow: along(tree.wrapHi), light: dim }); if (tree.light > .01) l.draw(look.lights, { ...at, from: tree.lo, grow: Math.min(tree.hi, tree.light * 1.25), light: Math.min(1, tree.light * 2.2) * dim });      // they come on one after another, from the foot to the tip
+      for (const i of tree.items) if (i.age >= 0) l.draw(look.things[i.thing.id], { ...this.hung(decor, tree, i, t), light: old ? (i.thing === S.STAR ? 1.1 + tree.light * .5 : i.thing.kind === 'gift' ? 1.1 : 1.25) : i.thing === S.STAR ? .85 + tree.light * .35 : 1 });
     }
     for (const b of decor.giants) {                                              // the big shapes, each gently swaying where it was put
-      l.draw(s.giants[b.was || b.kind], { ...this.sway(b, t), grow: b.grow, light: (1.15 - .55 * (b.full || 0)) + (b.carried ? .2 : 0), scatter: b.fade * 2.6, fade: 1 - b.fade, into: b.was ? s.giants[b.kind] : null, turn: b.turn });
+      l.draw(look.giants[b.was || b.kind], { ...this.sway(b, t), grow: b.grow, light: (1.15 - .90 * (b.full || 0)) + (b.carried ? .2 : 0), scatter: b.fade * 2.6, fade: 1 - b.fade, into: b.was ? look.giants[b.kind] : null, turn: b.turn });
     }
     for (const m of decor.hands.values()) {                                      // light gathering in a fist, and at a finger that is drawing circles
       if (m.mode === 'fist') l.draw(s.spark, { ...cam.unproject(m.x, m.y, 2), scale: (.75 - .45 * m.charge) / cam.zoom, spin: t * 5, light: .3 + m.charge * .8, scatter: (1 - m.charge) * 1.5 });
@@ -73,7 +78,7 @@ export class Stage {
     }
     for (const i of decor.ice) l.draw(s.crystals[i.kind % s.crystals.length], { ...cam.unproject(i.x, i.y, 1.6), scale: i.size / cam.zoom, grow: i.grow, fade: 1 - i.fade, scatter: i.fade * 1.6, spin: cam.yaw + Math.sin(t * .8 + i.seed) * (i.free ? .9 : .30), tilt: i.turn, light: 1.05 });
     for (const g of decor.rings.values()) {                                      // the head of the string: big and bright in front, small and dim behind
-      const front = (1 + Math.cos(g.a)) / 2; l.draw(s.head, { ...decor.onRing(g, g.a), scale: .62 + .5 * front, light: g.light * (.8 + .5 * front) * (1 + .1 * Math.sin(t * 11)), spin: t * 3 });
+      const front = (1 + Math.cos(g.a)) / 2; l.draw(look.head, { ...decor.onRing(g, g.a), scale: .62 + .5 * front, light: g.light * (.8 + .5 * front) * (1 + .1 * Math.sin(t * 11)), spin: t * 3 });
     }
     if (this.beam) l.draw(s.lamp, { ...this.beam, scale: 1.1, light: this.beam.k });
     this.sparks(decor, dt, t); l.loose(this.trail.data, this.trail.step(dt));
@@ -82,7 +87,6 @@ export class Stage {
   }
   /** Where a hanging thing is and how it swings. */
   hung(decor, tree, i, t) { const star = i.thing === S.STAR, fly = i.age < .5; return { ...decor.where(tree, i), scale: i.thing.size * (fly ? .85 + .15 * i.age / .5 : 1), spin: star ? this.cam.yaw + Math.sin(t * .7) * .35 : tree.spin + i.face + (i.thing.kind === 'gift' ? 0 : Math.sin(t * 1.1 + i.spin * 9) * .25) }; }
-  floats(q, t) { return { x: q.x, y: q.y, z: q.z, scale: q.size, spin: t * .3 + q.seed, tilt: Math.sin(t * .9 + q.seed) * .07 }; }
   /** Father Christmas on his way: first below the greeting, then up past the moon. The reindeer pull ahead of him, each a little later up the same path. */
   team(list, dt, t) {
     const u = (this.show.age - 1.5) / 11; if (u <= 0 || u >= 1) return; const { team: M } = this.shape, cam = this.cam, small = Math.min(1, this.W / 1000) * 1.12, reach = this.W + 900, step = (a, b, v) => ease(clamp01((v - a) / (b - a))), Y = v => 318 - 66 * step(.05, .5, v) - 132 * step(.52, .90, v) + Math.sin(v * 26) * 5, face = .24, T = this.trail, r = Math.random, z = 1 / cam.zoom;
@@ -102,13 +106,13 @@ export class Stage {
   sway(b, t) { const flat = b.kind === 'galaxy', p = b.at, still = b.carried ? .25 : 1; return { x: p.x, y: p.y + Math.sin(t * .9 + b.seed) * .05 * still, z: p.z, scale: b.size, tilt: flat ? t * .22 : 0, spin: this.cam.yaw + b.spin + (flat ? .75 : Math.sin(t * .55 + b.seed) * .5) }; }
   /** Everything solid: the land with its houses and forest, the heart of the tree and what hangs on it. */
   firm(decor, dt, t) {
-    const s = this.shape, list = [], lit = decor.trees.reduce((a, b) => b.light > (a?.light || 0) ? b : a, null); this.home = lit || decor.trees[0]; this.nose = this.beam = null;
+    const s = this.shape, list = [], lit = decor.trees.reduce((a, b) => b.light > (a?.light || 0) ? b : a, null); this.home = lit || decor.trees[0]; this.nose = this.beam = null; if (this.plain) { for (const b of decor.giants) b.full = 0; return; }
     for (const tree of decor.trees) {
       const h = S.TREE.h; if (needles(tree.hi) > .02) list.push({ mesh: s.core, x: tree.x, z: tree.z, spin: tree.spin, low: needles(tree.lo) * h - (tree.lo < .02 ? 1 : 0), high: needles(tree.hi) * h - .10, solid: tree.dying ? clamp01(tree.grow / .15) : 1 });
       for (const i of tree.items) if (i.age >= 0 && s.bodies[i.thing.id]) list.push({ mesh: this.cam.zoom > 1.35 && s.close[i.thing.id] || s.bodies[i.thing.id], ...this.hung(decor, tree, i, t), light: 1 + .10 * tree.light });
     }
     for (const b of decor.giants) { const ready = !b.was && b.grow > .92 && !b.fade && this.solid(b.kind); b.full = clamp01((b.full || 0) + (ready ? dt / 1.1 : -dt / .28)); if (b.full > 0 && s.fill[b.kind] && !b.was) list.push({ mesh: s.fill[b.kind], ...this.sway(b, t), high: -1.15 + 2.35 * ease(b.full), solid: 1 - b.fade }); if (ready && b.full < 1) for (let i = 0; i < 3; i++) { const a = Math.random() * TAU, y = -1.15 + 2.35 * ease(b.full); this.trail.add({ x: b.at.x + Math.cos(a) * b.size * .6, y: b.at.y + y * b.size, z: b.at.z + Math.sin(a) * b.size * .6 }, S.COLOR.white, { size: i ? .05 : S.RAY + .3, life: .5, vy: .3 }); } }      // once the points have found their places the shape fills with glass from the foot up
-    for (const q of this.lanterns) list.push({ mesh: s.paper, ...this.floats(q, t), light: clamp01(q.age / 1.5) * (.94 + .10 * Math.sin(t * 7 + q.seed * 5)), solid: q.out ?? 1 }); if (this.show) this.team(list, dt, t); if (this.train) this.express(list, dt);
+    if (this.show) this.team(list, dt, t); if (this.train) this.express(list, dt);
     this.lamp.solids(list, lit ? [lit.x, lit.z, lit.light] : undefined, { mesh: s.land.mesh, haze: .85, solid: 1 - .34 * this.veil });
   }
   /** Sky, moon and northern lights. A hand moving through the air pushes the lights like a curtain, and they swing on after it. */
@@ -116,15 +120,13 @@ export class Stage {
     const { wind: f, gust: v, cam } = this, W = this.W, n = Math.min(4, Math.ceil(dt * 90)), h = dt / n; for (const m of decor.hands.values()) { if (!m.air || m.mouse && !m.fresh && !m.vx && !m.vy) continue; const at = m.x / W * 24, go = Math.max(-2600, Math.min(2600, (m.vx || 0) * .55 - (m.vy || 0))); for (let i = 0; i < 25; i++) v[i] += go * .0042 * Math.exp(-(((i - at) / 2.1) ** 2)) * dt * (m.mouse ? 1.2 : 2.2); }
     for (let k = 0; k < n; k++) { for (let i = 0; i < 25; i++) v[i] += ((f[Math.max(0, i - 1)] + f[Math.min(24, i + 1)] - 2 * f[i]) * 46 - f[i] * 3.4 - v[i] * 1.15) * h; for (let i = 0; i < 25; i++) f[i] = Math.max(-1.3, Math.min(1.3, f[i] + v[i] * h)); }
     const lamps = decor.trees.reduce((s, x) => s + x.light, 0), away = clamp01((Math.cos(cam.yaw) - .2) / .5), x = W * .815 + Math.sin(cam.yaw) * W * 1.1, y = 128 + (cam.pitch - .08) * 300 + 118 * ease(this.low = clamp01(this.low + (this.show && this.show.age < 14.5 ? dt : -dt) / 2.4));      // it sinks below the greeting, so the sleigh can fly past it
-     this.lamp.night({ solid: 1 - .80 * this.veil, aurora: .95 - .2 * this.veil + .3 * this.celebrating, moon: { x: x / 720, y: 1 - y / 720, r: .042, light: away * (1 - .5 * this.veil) }, shift: cam.yaw * 1.4, land: .15, warm: .75 + .4 * Math.min(1, lamps), wind: f });
+     this.lamp.night({ solid: 1 - .80 * this.veil, aurora: .24 - .08 * this.veil + .10 * this.celebrating, moon: { x: x / 720, y: 1 - y / 720, r: .042, light: away * (1 - .5 * this.veil) }, shift: cam.yaw * 1.4, land: .15, warm: .75 + .4 * Math.min(1, lamps), wind: f });
     if (away > .01) { const p = cam.unproject(x, y, -5), k = cam.project(p.x, p.y, p.z).k; this.lamp.draw(this.shape.moon, { ...p, scale: 60 / k, light: .95 - .10 * this.veil, fade: away * (1 - .12 * this.veil) }); }
   }
-  /** What happens far away: smoke from the chimneys, paper lanterns going up, fireworks when the tree has been lit. */
+  /** What happens far away: smoke from the chimneys, and the train when the tree has been lit. */
   far(decor, dt, t) {
-    const r = Math.random, T = this.trail, cam = this.cam; if ((this.puff -= dt) < 0) { this.puff = .16; const [x, y, z] = this.shape.land.smoke[r() * this.shape.land.smoke.length | 0]; T.add({ x, y, z }, [.17, .19, .25], { size: .13, life: 2.6 + r() * 1.4, vx: .10 + r() * .08, vy: .62 + r() * .2, glow: .55 }); }
-    if (decor.on !== this.lit) { this.lit = decor.on; if (this.lit) { this.volley = 4.2; this.owed = 13; this.nextTrain = 3; } } if (this.lit && !this.train && !this.show && (this.nextTrain -= dt) < 0) { this.prepare(); this.train = { age: 0 }; decor.say('train', this.W / 2); } if (this.volley > 0) { const was = Math.ceil(this.volley / .38); this.volley -= dt; if (Math.ceil(this.volley / .38) < was) { const left = r() < .5; this.rocket(this.W * (left ? .06 + r() * .28 : .66 + r() * .28), 90 + r() * 200); } }
-    if (this.owed > 0 && r() < dt * 2.2) { this.owed--; const a = (r() < .5 ? -1 : 1) * (.22 + r() * .55), d = 4.2 + r() * 2.2; this.lanterns.push({ x: Math.sin(a) * d, y: .15, z: -Math.cos(a) * d, up: .42 + r() * .16, seed: r() * 9, age: 0, size: .30 + r() * .10 }); }
-    for (const q of this.lanterns) { q.age += dt; q.y += q.up * (.5 + .5 * clamp01(q.age / 3)) * dt; q.x += (.05 + .07 * Math.sin(t * .5 + q.seed)) * dt; const out = clamp01((6.7 - q.y) / 1.4); q.gone = out <= 0; q.out = out; this.lamp.draw(this.shape.lantern, { ...this.floats(q, t), light: clamp01(q.age / 1.5) * (.92 + .10 * Math.sin(t * 7 + q.seed * 5) + .06 * Math.sin(t * 13 + q.seed)), fade: out }); } this.lanterns = this.lanterns.filter(q => !q.gone);
+    if (this.plain) { this.lit = decor.on; this.nextTrain = 3; this.train = null; return; } const r = Math.random, T = this.trail; if ((this.puff -= dt) < 0) { this.puff = .16; const [x, y, z] = this.shape.land.smoke[r() * this.shape.land.smoke.length | 0]; T.add({ x, y, z }, [.17, .19, .25], { size: .13, life: 2.6 + r() * 1.4, vx: .10 + r() * .08, vy: .62 + r() * .2, glow: .55 }); }
+    if (decor.on !== this.lit) { this.lit = decor.on; if (this.lit) { this.nextTrain = 3; } } if (this.lit && !this.train && !this.show && (this.nextTrain -= dt) < 0) { this.prepare(); this.train = { age: 0 }; decor.say('train', this.W / 2); }
   }
   /** What a hand leaves behind: gold from a pointing finger, silver from an open hand, bright dust from a shape on the move. And now and then a shooting star. */
   sparks(decor, dt, t) {
@@ -147,8 +149,10 @@ export class Stage {
   /** The greeting writes itself across the sky while the sleigh flies past. */
   party(dt, t) {
     const l = this.lamp, cam = this.cam, a = this.show.age += dt; if (a > 17) { this.show = null; return; }
-    if (a > 2.5 && a < 14.5 && (this.boom = (this.boom || 0) - dt) < 0) { this.boom = .35 + Math.random() * .6; this.rocket(this.W * (.08 + .84 * Math.random()), 70 + Math.random() * 210); }
+    if (this.plain && a > 2.5 && a < 14.5 && (this.boom = (this.boom || 0) - dt) < 0) { this.boom = .35 + Math.random() * .6; this.rocket(this.W * (.08 + .84 * Math.random()), 70 + Math.random() * 210); }
     const wide = Math.min(860, this.W * .9), k = wide / 800 / cam.zoom, y = Math.max(128, wide * .1), out = clamp01((a - 15) / 2); l.draw(this.greet, { ...cam.unproject(this.W / 2, y, 0), scale: k, spin: cam.yaw, grow: ease(clamp01(a / 2.6)), scatter: out * 2.2, fade: 1 - out, light: 1.05 });
+    const o = this.plain && this.old, u = (a - 1.5) / 10; if (o && u > 0 && u < 1) { const reach = this.W + 700, x = u * reach - 350, h = 300 - Math.sin(u * Math.PI) * 70 + Math.sin(a * 2.4) * 7, small = Math.min(1, this.W / 1000); l.draw(o.sled, { ...cam.unproject(x, h, -1), scale: small / cam.zoom, spin: cam.yaw, tilt: Math.cos(u * Math.PI) * .13, light: 1.25 });
+      for (let i = 0; i < 5; i++) { const v = u - .035 - i * .022; if (v > 0) l.draw(o.dust, { ...cam.unproject(v * reach - 350 - 180 * small, 300 - Math.sin(v * Math.PI) * 70 + i * 3, -1), scale: (.16 + i * .10) * small / cam.zoom, spin: i + t, light: .8 - i * .14 }); } }
     if (this.nose) l.draw(s0(this), { ...this.nose, scale: this.nose.scale, light: .9 + .2 * Math.sin(t * 9) });
   }
 }

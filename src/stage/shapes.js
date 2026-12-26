@@ -45,8 +45,8 @@ export function garland(seed = 2) {
 }
 /** Bulbs, dark until the lights are on. */
 export function lights(seed = 3) {
-  const c = new Cloud(seed), r = c.r, cols = [COLOR.red, COLOR.gold, COLOR.blue, COLOR.green, COLOR.pink], N = 150;
-  for (let i = 0; i < N; i++) { const t = .03 + (i / N) ** 1.25 * .88, p = onTree(t, i * GOLDEN, .97 + r() * .05), k = cols[i % 5]; c.add(p.x, p.y, p.z, mul(k, .42), .26, t); c.add(p.x, p.y, p.z, mul(k, 1.15), RAY + .30 + .12 * r(), t); }
+  const c = new Cloud(seed), r = c.r, cols = [[1, .80, .52], [1, .72, .40], [1, .88, .68]], N = 150;
+  for (let i = 0; i < N; i++) { const t = .03 + (i / N) ** 1.25 * .88, p = onTree(t, i * GOLDEN, .97 + r() * .05), k = cols[i % 3]; c.add(p.x, p.y, p.z, mul(k, .30), .26, t); c.add(p.x, p.y, p.z, mul(k, 1.15), RAY + .20 + .08 * r(), t); }
   return c.done();
 }
 
@@ -71,7 +71,7 @@ const make = {
   },
   ginger(c) { c.add(0, .10, .13, [1, .7, .6], RAY + .12); },
   gift(c, col, rib) { c.add(-.05, .47, .16, mixed(rib, COLOR.white, .5), RAY + .26); c.add(-.42, .33, .44, COLOR.white, RAY + .16); },
-  star(c) { c.add(0, 0, .30, mul(COLOR.gold, .42), 1.5); c.add(0, 0, .30, [1, .88, .58], RAY + 2.3); c.add(0, 0, .30, [1, .95, .8], .16); },
+  star(c) { c.add(0, 0, .30, mul(COLOR.gold, .25), 1.0); c.add(0, 0, .30, [1, .88, .58], RAY + 1.0); c.add(0, 0, .30, [1, .95, .8], .16); },
 };
 /** What a hand can hold. `size` is in world units, `glow` tints the snow, `sound` is what it is made of. */
 export const THINGS = [

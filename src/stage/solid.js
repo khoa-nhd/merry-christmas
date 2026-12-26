@@ -173,7 +173,7 @@ float grain(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); vec2 e 
 float flake(vec2 k){ float r = length(k), a = abs(mod(atan(k.y, k.x) + .5236, 1.0472) - .5236), x = r*cos(a), y = r*sin(a); return 1. - smoothstep(.022, .055, min(max(y, x - .40), max(abs(y - (x - .20)*.9)*.75, max(x - .34, .19 - x)))); }
 void main(){
   if (O.y < clip.x || O.y > clip.y) discard; if (D > 3.6 && (D - 3.6) > fract(52.9829*fract(dot(gl_FragCoord.xy, vec2(.06711, .00584))))) discard;
-  vec3 n = normalize(N), g = cross(dFdx(P), dFdy(P)), c = C; if (g.z < 0.) g = -g; if (dot(n, g) < 0.) n = -n; n.z = max(n.z, 0.); n = normalize(n);
+  vec3 n = normalize(N), g = cross(dFdx(P), dFdy(P)), c = C; if (g.z < 0.) g = -g; if (dot(n, g) < 0.) n = -n; n.z = max(n.z, 0.); n = normalize(n); c = mix(vec3(dot(c, vec3(.30, .59, .11))), c, .74);
   int kind = int(sort + .5); float shine = M.x, time = mood.z, paint = 0., extra = 0.; vec3 l = normalize(vec3(-.52, .60, .60)), R = reflect(vec3(0., 0., -1.), n), ink = vec3(1., .80, .42);
   if (kind == 2) { o = vec4(min(vec3(1.), c*mood.x), 1.)*mood.y; return; }
   float lit = max(0., dot(n, l)), hit = max(0., dot(R, l)), edge = 1. - n.z, snow = smoothstep(-.10, -.80, R.y), sky = smoothstep(.45, .98, R.y);
@@ -185,8 +185,8 @@ void main(){
     else if (kind == 14) { ink = vec3(.94, .97, 1.); paint = smoothstep(.30, .42, q.y + .34*grain(q*5.) - .10); extra = paint*.5*step(.90, h3(floor(q*38.)))*pow(max(0., sin(time*1.7 + h3(floor(q*38.) + 3.)*40.)), 6.); }
     else if (kind == 15) { float s = h3(floor(q*42.)); c *= .72 + .5*s; extra = step(.72, s)*pow(max(0., sin(time*1.3 + s*170. + dot(n.xy, vec2(9., 7.)))), 10.)*.9; }
     c = mix(c, ink, paint); float rim = pow(edge, 2.4); vec2 w = (n.xy - vec2(-.36, .44))*mat2(.86, .5, -.5, .86);
-    vec3 v = c*(.10 + .62*lit*lit + .46*pow(hit, 6.)) + (c*.8 + .08)*rim*.75 + (c*.45 + vec3(.24, .28, .36))*snow*.42 + vec3(.20, .30, .52)*sky*.30 + c*pow(max(0., dot(n, normalize(vec3(.56, -.52, .46)))), 7.)*.60 + ink*paint*(.10 + .34*lit);
-    v += c*vec3(1., .66, .36)*hearth.w*.20*(1. - n.z*.5) + vec3(1., .97, .92)*((pow(hit, 90.)*1.6 + smoothstep(.17, .11, max(abs(w.x)*1.5, abs(w.y)))*.50)*(1. - paint*.7) + extra); o = vec4(v*mood.x, 1.)*mood.y; return; }
+    vec3 v = c*(.15 + .72*lit + .14*pow(hit, 6.)) + (c*.8 + .08)*rim*.30 + (c*.45 + vec3(.24, .28, .36))*snow*.18 + vec3(.24, .28, .36)*sky*.12 + c*pow(max(0., dot(n, normalize(vec3(.56, -.52, .46)))), 7.)*.18 + ink*paint*(.10 + .34*lit);
+    v += c*vec3(1., .66, .36)*hearth.w*.20*(1. - n.z*.5) + vec3(1., .97, .92)*((pow(hit, 26.)*.30 + smoothstep(.17, .11, max(abs(w.x)*1.5, abs(w.y)))*.06)*(1. - paint*.7) + extra*.35); o = vec4(v*mood.x, 1.)*mood.y; return; }
   vec3 a = abs(On); vec2 f = a.y > .7 ? O.xz : a.x > .7 ? O.zy : O.xy;
   if (kind == 3) c = mix(vec3(.96, .94, .90), c, smoothstep(-.42, -.18, sin(M.z)));
   else if (kind == 4) { float s = h3(floor(O*44.) + floor(On*3.)); extra = step(.70, s)*pow(max(0., sin(time*1.5 + s*190.)), 8.)*.8; }
@@ -198,7 +198,7 @@ void main(){
   float metal = kind == 1 ? 1. : kind == 4 ? .75 : 0., soft = .5 + .5*dot(n, l), rim = edge*edge*edge;
   vec3 matt = c*(.09 + .66*lit + .20*soft*soft) + c*vec3(.34, .40, .56)*max(0., -n.y)*.34 + vec3(.24, .32, .52)*rim*.22;             // a lamp from the upper left, the snow from below, the night on the edges
   vec3 bright = c*(.14 + .42*lit*lit + .95*pow(hit, 5.) + .60*snow + .34*sky + .38*rim + .30*pow(max(0., dot(n, normalize(vec3(.6, -.3, .5)))), 5.)); vec3 v = mix(matt, bright, metal);
-  v += vec3(1., .96, .88)*(pow(hit, mix(12., 80., shine))*shine*mix(.55, .95, metal) + extra) + mix(vec3(.20, .23, .30), c*.2, metal)*snow*shine*.22;
+  v += vec3(1., .96, .88)*(pow(hit, mix(12., 80., shine))*shine*mix(.16, .42, metal) + extra*.35) + mix(vec3(.20, .23, .30), c*.2, metal)*snow*shine*.22;
   if (kind == 8) { v = c*(.20 + .50*soft*soft + .34*lit) ; float s = h3(floor(W*34.)); v += vec3(.9, .95, 1.)*step(.985, s)*pow(max(0., sin(time*(.6 + s) + s*900.)), 12.)*.55; }
   vec2 to = W.xz - hearth.xy; v += c*vec3(1., .62, .34)*hearth.w*(kind == 8 ? .85*exp(-dot(to, to)*.34) : .22*exp(-dot(to, to)*.12));
-  float far = clamp((-D - 3.4)/7.6, 0., 1.); v = mix(v, vec3(.070, .108, .205), far*mood.w); o = vec4(v*mood.x, 1.)*mood.y; }`;
+  float far = clamp((-D - 3.4)/7.6, 0., 1.); v = mix(v, vec3(.088, .108, .142), far*mood.w); o = vec4(v*mood.x, 1.)*mood.y; }`;

@@ -93,6 +93,11 @@ $('camera').onclick = async () => {
   b.disabled = false;
 };
 for (const [k, name] of [['sound', 'Sound'], ['music', 'Music']]) $(k).onclick = e => { sound.mute(k, !sound.off[k]); e.currentTarget.textContent = `${name} ${sound.off[k] ? 'on' : 'off'}`; };
+const dark = () => stage.plain ? '#181818' : '#10131a';
+/** The scene as it first was, or the winter village. The button names the look it changes to. */
+async function look(old, keep = true) { try { await stage.classic(old); } catch (e) { console.warn(e); say('The other look did not load. Check your connection and try again.'); if (stage.old) return; old = keep = stage.plain = false; } document.documentElement.classList.toggle('plain', view.plain = old); $('look').textContent = old ? 'New look' : 'Old look'; if (keep) try { localStorage.look = old ? 'old' : 'new'; } catch {} }
+$('look').onclick = () => look(!stage.plain); addEventListener('keydown', e => { if ((e.key === 't' || e.key === 'T') && !e.repeat && !guide.open && !$('shot').open && !e.ctrlKey && !e.metaKey && !e.altKey) look(!stage.plain); });
+{ let kept; try { kept = localStorage.look; } catch {} look(kept !== 'new', false); }      // the first look unless the other one was chosen before
 say(HINT.mouse);
 
 // ---------- guide ----------
@@ -129,7 +134,7 @@ function breathe(dt) {
 }
 /** What the mist blurs: the dimmed camera picture and the snow in front of it. */
 const behind = (g, w, h) => {
-  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.fillStyle = '#0d1122'; g.fillRect(0, 0, w, h); const k = w / innerWidth;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.fillStyle = dark(); g.fillRect(0, 0, w, h); const k = w / innerWidth;
   if (camera.stream && box) { g.globalAlpha = .34; g.setTransform(-k, 0, 0, k, (2 * box.left + box.w) * k, 0); g.drawImage(video, box.left, box.top, box.w, box.h); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; }
   g.drawImage($('back'), 0, 0, w, h); g.drawImage(canvas, 0, 0, w, h);
 };
@@ -189,7 +194,7 @@ function frame(now) {
   const spent = acc; while (acc >= DT) { world.step(DT); acc -= DT; }
   const dt = spent - acc; if (dt > 0) { feedSky(dt); decor.step(dt, x => world.surface(x - world.margin), world.bodies.flatMap(b => b.centers().map(c => ({ x: c.x + world.margin, y: c.y, r: c.r, vx: b.vx, vy: b.held || !b.resting ? b.vy : 0, body: b })))); if (decor.zooming()) seen.zoom = true; sceneEvents(); teach(world.time); for (const [id, o] of rings) for (let i = 0; i < 2; i++) { glide(o, dt / 2); if (o.pen) glass.pen(id, { x: o.x, y: o.y }, dt / 2); } breathe(dt); for (const p of world.pointers.values()) if (!p.closed && !p.idle && (!p.follow || hands.find(h => h.id === p.id)?.wipes)) glass.hand(p.id, p.x + world.margin, p.y, p.vx, p.vy, C.glass.palm, p.follow ? C.glass.swipe : C.glass.swipe * 2.6); glass.step(dt); frost.step(dt, breathing, glass.rub); }
   for (const e of world.events) sound.play(e); world.events.length = 0; sound.update(world.rolling, world.sweeping, breathing, glass.rub);
-  keepUp(now); steady(now); view.lean = stage.cam; view.marks = view.shy ? [] : marks(); stage.lamp.solid = !!snap; stage.draw(decor, dt, world.time); view.draw(world); pane.draw(glass, behind, now, []); if (snap) { snap(compose({ video, box, back: $('back'), scene: canvas, glass: $('glass'), frost: frost.shown ? frost : null, live: !!camera.stream })); snap = null; } const ms = performance.now() - t; stats.frames++; stats.work += ms; stats.worst = Math.max(stats.worst, ms); requestAnimationFrame(frame);
+  keepUp(now); steady(now); view.lean = stage.cam; view.marks = view.shy ? [] : marks(); stage.lamp.solid = !!snap; stage.draw(decor, dt, world.time); view.draw(world); pane.draw(glass, behind, now, []); if (snap) { snap(compose({ dark: dark(), video, box, back: $('back'), scene: canvas, glass: $('glass'), frost: frost.shown ? frost : null, live: !!camera.stream })); snap = null; } const ms = performance.now() - t; stats.frames++; stats.work += ms; stats.worst = Math.max(stats.worst, ms); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame); try { sessionStorage.removeItem('tries'); } catch {}      // everything has arrived: index.html loads the page again when a file of it did not
 if (new URLSearchParams(location.search).has('debug')) window.__app = { stage, decor, glass, pane, world, view, camera, sound, stats, C, rings, winders, marks, frost };

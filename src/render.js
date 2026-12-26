@@ -46,7 +46,7 @@ export class Renderer {
   }
   /** A low bank of snow between the trees and us: their feet stand behind it. Same paper, a little darker because it is further away. */
   hill(w, { zoom, yaw }) {
-    const g = this.g, W = this.W, at = x => { const u = (x - W / 2) / zoom ** .5 + yaw * 260; return 612 + Math.sin(u * .0062 + 1) * 7 + Math.sin(u * .0151) * 4; }; g.beginPath(); g.moveTo(-40 - w.margin, C.H + 20); for (let x = -40; x <= W + 40; x += 16) g.lineTo(x - w.margin, at(x)); g.lineTo(W + 40 - w.margin, C.H + 20); g.closePath(); this.fillPaper(yaw * -260, 0); const s = g.createLinearGradient(0, 604, 0, 676); s.addColorStop(0, 'rgba(34,56,118,.60)'); s.addColorStop(1, 'rgba(14,24,58,.82)'); g.fillStyle = s; g.fill();
+    const g = this.g, W = this.W, at = x => { const u = (x - W / 2) / zoom ** .5 + yaw * 260; return 612 + Math.sin(u * .0062 + 1) * 7 + Math.sin(u * .0151) * 4; }; g.beginPath(); g.moveTo(-40 - w.margin, C.H + 20); for (let x = -40; x <= W + 40; x += 16) g.lineTo(x - w.margin, at(x)); g.lineTo(W + 40 - w.margin, C.H + 20); g.closePath(); this.fillPaper(yaw * -260, 0); const s = g.createLinearGradient(0, 604, 0, 676); s.addColorStop(0, 'rgba(38,50,76,.56)'); s.addColorStop(1, 'rgba(22,28,44,.80)'); g.fillStyle = s; g.fill();
     if (this.decor && this.lean?.project) for (const t of this.decor.trees) if (t.light > .02) {                     // the lights warm the snow at the tree's foot
       const f = this.lean.project(t.x, 0, t.z), r = f.k * 2.6; g.save(); g.clip(); g.translate(f.x - w.margin, 616); g.scale(1, .22); const l = g.createRadialGradient(0, 0, 0, 0, 0, r); l.addColorStop(0, `rgba(255,200,130,${.42 * t.light})`); l.addColorStop(.5, `rgba(255,160,130,${.16 * t.light})`); l.addColorStop(1, 'rgba(255,160,130,0)'); g.fillStyle = l; g.fillRect(-r, -r, r * 2, r * 2); g.restore();
     }
@@ -77,7 +77,7 @@ export class Renderer {
     const g = this.g, h = w.snow.h, n = w.snow.n, dx = w.snow.dx, F = C.floor, at = i => { i = Math.max(1, Math.min(n - 2, i)); return F - (h[i - 1] + h[i] * 2 + h[i + 1]) / 4; };
     g.beginPath(); g.moveTo(0, F + 10); g.lineTo(2, at(2));
     for (let i = 2; i < n - 2; i += 2) { const x = i * dx, nx = Math.min(n - 1, i + 2) * dx; g.quadraticCurveTo(x, at(i), (x + nx) / 2, (at(i) + at(i + 2)) / 2); }
-    g.lineTo(w.W, F + 10); g.closePath(); this.fillPaper(); const s = this.deep ||= (() => { const s = g.createLinearGradient(0, 590, 0, C.H); s.addColorStop(0, 'rgba(64,82,140,0)'); s.addColorStop(1, 'rgba(64,82,140,.24)'); return s; })(); g.fillStyle = s; g.fill();
+    g.lineTo(w.W, F + 10); g.closePath(); this.fillPaper(); const s = this.deep ||= (() => { const s = g.createLinearGradient(0, 590, 0, C.H); s.addColorStop(0, 'rgba(64,82,140,0)'); s.addColorStop(1, 'rgba(64,82,140,.24)'); return s; })(); if (!this.plain) { g.fillStyle = s; g.fill(); }
     g.fillStyle = '#fff'; for (let i = 0; i < 70; i++) {                         // single crystals catch the light for a moment
       const on = Math.sin(w.time * (.5 + hash(i) * .7) + i * 2.4); if (on < .86) continue; const X = hash(i + .3) * (this.W + 20) - w.margin, y = w.surface(X) + 7 + hash(i + .7) * 74, k = (on - .86) / .14, r = (1.2 + 2.6 * hash(i + .5)) * k; if (y > C.H) continue; g.globalAlpha = k; g.beginPath(); g.moveTo(X, y - r); g.quadraticCurveTo(X, y, X + r, y); g.quadraticCurveTo(X, y, X, y + r); g.quadraticCurveTo(X, y, X - r, y); g.quadraticCurveTo(X, y, X, y - r); g.fill();
     } g.globalAlpha = 1;

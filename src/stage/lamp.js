@@ -53,8 +53,8 @@ vec3 curtain(vec2 p, float t, float s, vec3 lo, vec3 hi){
   float ray = (.30 + .70*n1(q*15. + s*31. + t*.22))*(.62 + .38*n1(q*47. - t*.5)), a = smoothstep(-.022, .03, h)*exp(-max(h, 0.)*(3.6 + 4.*n1(q*6. + s*3.)))*ray*(.12 + .88*smoothstep(.22, .74, n1(p.x*1.5 + t*.04 + s*7.)))*(1. + min(2.4, abs(w)*3.2));
   return mix(lo, hi, smoothstep(.02, .32, h))*a; }
 void main(){
-  float y = (uv.y - at.y)/(1. - at.y); vec2 p = vec2(uv.x*v.x + at.x, uv.y); vec3 c = mix(vec3(.082, .122, .215), vec3(.036, .046, .088), smoothstep(-.05, .55, y)); c = mix(c, vec3(.022, .024, .038), smoothstep(.45, 1.05, y)); c += vec3(.17, .085, .035)*exp(-abs(y)*8.)*at.z;
-  vec3 A = curtain(p, v.y, 0., vec3(.07, .80, .42), vec3(.27, .17, .78))*.60 + curtain(p*vec2(.8, 1.) + vec2(3.7, -.02), v.y*.8, 1., vec3(.05, .55, .66), vec3(.58, .16, .66))*.40; A *= v.w*(1. - .62*smoothstep(.66, .84, uv.y)*exp(-pow((uv.x - .5)/.24, 2.)));
+  float y = (uv.y - at.y)/(1. - at.y); vec2 p = vec2(uv.x*v.x + at.x, uv.y); vec3 c = mix(vec3(.105, .128, .165), vec3(.046, .054, .072), smoothstep(-.05, .55, y)); c = mix(c, vec3(.026, .028, .034), smoothstep(.45, 1.05, y)); c += vec3(.17, .085, .035)*exp(-abs(y)*8.)*at.z;
+  vec3 A = curtain(p, v.y, 0., vec3(.16, .56, .40), vec3(.12, .30, .34))*.60 + curtain(p*vec2(.8, 1.) + vec2(3.7, -.02), v.y*.8, 1., vec3(.14, .44, .44), vec3(.12, .26, .34))*.40; A *= v.w*(1. - .62*smoothstep(.66, .84, uv.y)*exp(-pow((uv.x - .5)/.24, 2.)));
   float d = distance(vec2(uv.x*v.x, uv.y), moon.xy)/moon.z; vec3 add = A + vec3(.62, .72, .95)*(exp(-d*.42)*.13 + exp(-max(0., d - .8)*1.5)*.22)*moon.w; o = vec4(c*v.z + add, max(v.z, min(.6, max(add.r, max(add.g, add.b))*.7))); }`;
 
 /** Draws clouds of light points. Nothing here knows what they mean. */
